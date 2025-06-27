@@ -1,0 +1,1 @@
+export { default as Merge } from "./components/Merge";
