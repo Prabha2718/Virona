@@ -1,0 +1,182 @@
+/* Modern UI theme for Smart PDF Assistant */
+body {
+    background: linear-gradient(135deg, #e0e7ff 0%, #f8fafc 100%);
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+    color: #222;
+    margin: 0;
+    padding: 0;
+}
+
+.app-header {
+    background: #3b82f6;
+    color: #fff;
+    padding: 1.5rem 0;
+    text-align: center;
+    font-size: 2.2rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    border-radius: 0 0 18px 18px;
+    box-shadow: 0 4px 16px rgba(59, 130, 246, 0.10);
+    margin-bottom: 2rem;
+}
+
+.app-container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 32px 24px 24px 24px;
+    background: #fff;
+    border-radius: 18px;
+    box-shadow: 0 6px 32px rgba(59, 130, 246, 0.10);
+    border: 1px solid #e0e0e0;
+}
+
+.dashboard-container {
+    background: #f1f5f9;
+    border-radius: 14px;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.06);
+    padding: 2rem 2.5rem;
+    border: 1px solid #dbeafe;
+}
+
+h1,
+h2,
+h3 {
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+    color: #2563eb;
+    margin-bottom: 1rem;
+}
+
+.file-uploader {
+    margin-bottom: 1.5rem;
+}
+
+.file-uploader input[type="file"] {
+    padding: 10px;
+    border-radius: 8px;
+    border: 1.5px solid #60a5fa;
+    background: #f1f5f9;
+    font-size: 1rem;
+    transition: border 0.2s;
+}
+
+.file-uploader input[type="file"]:hover {
+    border: 1.5px solid #2563eb;
+}
+
+.pdf-list {
+    margin-bottom: 1.5rem;
+}
+
+.pdf-list ul {
+    list-style: none;
+    padding: 0;
+}
+
+.pdf-list li {
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    margin-bottom: 0.3rem;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+    border: 1.5px solid transparent;
+    font-size: 1.08rem;
+}
+
+.pdf-list li:hover,
+.pdf-list li[style*='bold'] {
+    background: #dbeafe;
+    color: #2563eb;
+    border: 1.5px solid #60a5fa;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.08);
+}
+
+button,
+.modern-btn {
+    background: linear-gradient(90deg, #3b82f6 0%, #2563eb 100%);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 0.6rem 1.5rem;
+    font-size: 1.08rem;
+    font-family: inherit;
+    cursor: pointer;
+    margin: 0.5rem 0.5rem 0.5rem 0;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.10);
+    transition: background 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+button:hover,
+.modern-btn:hover {
+    background: linear-gradient(90deg, #2563eb 0%, #3b82f6 100%);
+    box-shadow: 0 4px 16px rgba(59, 130, 246, 0.16);
+    transform: translateY(-2px) scale(1.03);
+}
+
+input[type="text"],
+textarea {
+    border: 1.5px solid #60a5fa;
+    border-radius: 8px;
+    padding: 0.6rem;
+    font-size: 1.08rem;
+    width: 100%;
+    margin-bottom: 1rem;
+    background: #f1f5f9;
+    font-family: inherit;
+    transition: border 0.2s;
+}
+
+input[type="text"]:focus,
+textarea:focus {
+    border: 1.5px solid #2563eb;
+    outline: none;
+}
+
+.chat-area {
+    background: #fff;
+    border-radius: 10px;
+    border: 1.5px solid #dbeafe;
+    padding: 1.5rem;
+    margin-top: 1.5rem;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.06);
+}
+
+.chat-history {
+    max-height: 220px;
+    overflow-y: auto;
+    margin-bottom: 1rem;
+    padding: 0.5rem;
+    background: #f1f5f9;
+    border-radius: 8px;
+    border: 1.5px solid #dbeafe;
+}
+
+.chat-message {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    font-size: 1.05rem;
+}
+
+.chat-message.user {
+    background: #dbeafe;
+    color: #2563eb;
+    text-align: right;
+}
+
+.chat-message.assistant {
+    background: #f1f5f9;
+    color: #222;
+    text-align: left;
+}
+
+.summary-section,
+.redflags-section,
+.notes-section {
+    background: #f1f5f9;
+    border-radius: 10px;
+    border: 1.5px solid #dbeafe;
+    padding: 1rem;
+    margin-top: 1rem;
+    font-size: 1.08rem;
+    color: #333;
+}

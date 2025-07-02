@@ -1,3 +1,8 @@
-Flask
+fastapi
+uvicorn
+python-multipart
 PyPDF2
-flask-cors
+python-docx
+openai
+aiofiles
+pydantic

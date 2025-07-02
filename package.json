@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "pdfjs-dist": "^5.3.31",
-    "react-router-dom": "^7.6.2"
-  }
-}
