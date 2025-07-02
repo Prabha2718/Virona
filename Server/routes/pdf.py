@@ -5,7 +5,8 @@ from utils import pdf_memory  # Remove 'server.' prefix
 from utils import docx_utils  # Remove 'server.' prefix
 import openai
 import os as osmod
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+import json
 
 router = APIRouter()
 
@@ -13,6 +14,9 @@ UPLOAD_DIR = os.path.join(os.path.dirname(__file__), '../uploads')
 
 @router.post("/upload")
 async def upload_pdf(file: UploadFile = File(...)):
+    # Ensure upload directory exists
+    if not os.path.exists(UPLOAD_DIR):
+        os.makedirs(UPLOAD_DIR)
     file_location = os.path.join(UPLOAD_DIR, file.filename)
     with open(file_location, "wb") as f:
         f.write(await file.read())
@@ -23,22 +27,70 @@ async def upload_pdf(file: UploadFile = File(...)):
     return {"filename": file.filename, "text": text[:500]}  # Return first 500 chars for preview
 
 @router.post("/chat")
-async def chat_with_pdf(filename: str, question: str):
+async def chat_with_pdf(payload: dict):
+    filename = payload.get("filename")
+    question = payload.get("question")
+    if not filename or not question:
+        raise HTTPException(status_code=422, detail="filename and question are required.")
     text = pdf_memory.pdf_text_store.get(filename)
     if not text:
         raise HTTPException(status_code=404, detail="PDF not found. Upload first.")
-    prompt = f"You are a helpful assistant. The following is the content of a PDF document.\n\n{text[:3000]}\n\nUser question: {question}\n\nAnswer:"
+    prompt = f"The following is the content of a PDF document.\n\n{text[:3000]}\n\nUser question: {question}\n\nAnswer:"
 
-    openai.api_key = osmod.getenv("OPENAI_API_KEY")
-    openai.base_url = osmod.getenv("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
-    response = openai.Completion.create(
+    api_key = osmod.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="OPENAI_API_KEY environment variable is not set. Please set your DeepSeek API key.")
+    client = openai.OpenAI(
+        api_key=api_key,
+        base_url=osmod.getenv("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
+    )
+    response = client.chat.completions.create(
         model="deepseek-chat",
-        prompt=prompt,
+        messages=[
+            {"role": "system", "content": "You are a helpful assistant."},
+            {"role": "user", "content": prompt}
+        ],
         max_tokens=256,
         temperature=0.2
     )
-    answer = response.choices[0].text.strip()
-    return {"answer": answer}
+    answer = response.choices[0].message.content.strip()
+    return {"question": question, "answer": answer}
+
+@router.post("/chat/stream")
+async def chat_with_pdf_stream(payload: dict):
+    filename = payload.get("filename")
+    question = payload.get("question")
+    if not filename or not question:
+        raise HTTPException(status_code=422, detail="filename and question are required.")
+    text = pdf_memory.pdf_text_store.get(filename)
+    if not text:
+        raise HTTPException(status_code=404, detail="PDF not found. Upload first.")
+    prompt = f"The following is the content of a PDF document.\n\n{text[:3000]}\n\nUser question: {question}\n\nAnswer:"
+
+    api_key = osmod.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="OPENAI_API_KEY environment variable is not set. Please set your DeepSeek API key.")
+    client = openai.OpenAI(
+        api_key=api_key,
+        base_url=osmod.getenv("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
+    )
+    def event_stream():
+        response = client.chat.completions.create(
+            model="deepseek-chat",
+            messages=[
+                {"role": "system", "content": "You are a helpful assistant."},
+                {"role": "user", "content": prompt}
+            ],
+            max_tokens=256,
+            temperature=0.2,
+            stream=True
+        )
+        answer = ""
+        for chunk in response:
+            if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                answer += chunk.choices[0].delta.content
+                yield json.dumps({"question": question, "answer": answer}) + "\n"
+    return StreamingResponse(event_stream(), media_type="application/json")
 
 @router.post("/download")
 async def download_pdf_content(filename: str, as_docx: bool = False):
