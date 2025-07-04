@@ -47,7 +47,7 @@ const FileUploader = ({ onFileUpload }) => {
         if (!file) return;
 
         console.log('Starting upload for file:', file.name, 'Size:', file.size, 'Attempt:', uploadAttempts + 1);
-        
+
         setUploadStage('Connecting to server...');
         // Test connection first
         const isConnected = await testConnection();
@@ -106,12 +106,12 @@ const FileUploader = ({ onFileUpload }) => {
 
         } catch (err) {
             console.error('Upload failed:', err);
-            
+
             let errorMessage = 'Upload failed';
             let shouldRetry = false;
-            
+
             if (err.code === 'ECONNABORTED') {
-                errorMessage = `Upload timed out after ${Math.round(timeoutMs/1000)} seconds. This might be due to a large file or slow connection.`;
+                errorMessage = `Upload timed out after ${Math.round(timeoutMs / 1000)} seconds. This might be due to a large file or slow connection.`;
                 shouldRetry = uploadAttempts < 1; // Only retry once for timeouts
             } else if (err.response?.status === 413) {
                 errorMessage = 'File is too large. Please try a smaller file.';
@@ -126,7 +126,7 @@ const FileUploader = ({ onFileUpload }) => {
                 errorMessage = err.message;
                 shouldRetry = uploadAttempts < 1;
             }
-            
+
             // If we should retry, try again
             if (shouldRetry) {
                 console.log('Retrying upload automatically...');
@@ -135,7 +135,7 @@ const FileUploader = ({ onFileUpload }) => {
                 setTimeout(() => handleUpload(file), 2000); // Wait 2 seconds before retry
                 return;
             }
-            
+
             // If all attempts failed, reset and show error
             setIsUploading(false);
             setUploadProgress(0);
@@ -196,7 +196,7 @@ const FileUploader = ({ onFileUpload }) => {
         if (timeoutRef.current) {
             clearTimeout(timeoutRef.current);
         }
-        
+
         setIsUploading(false);
         setUploadProgress(0);
         setUploadedFile(null);
@@ -456,7 +456,7 @@ const FileUploader = ({ onFileUpload }) => {
                         >
                             Cancel
                         </button>
-                        
+
                         {uploadProgress === 0 && (
                             <button
                                 onClick={handleRetryUpload}

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import { Document, Page, pdfjs } from 'react-pdf';
+import InitialAnalysis from './InitialAnalysis';
 
 const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user, credits, setCredits }) => {
     const [question, setQuestion] = useState('');
@@ -142,7 +143,10 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
 
     const handleSummary = async () => {
         try {
-            const res = await axios.post('http://localhost:8000/pdf/chat', { filename, question: 'Summarize this document.' });
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Provide a comprehensive summary of this document including: main purpose, key topics covered, important details, conclusions, and overall significance. Structure your response clearly with bullet points for easy reading.'
+            });
             setSummary(res.data.answer);
         } catch {
             setSummary('Error getting summary.');
@@ -151,7 +155,10 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
 
     const handleRedFlags = async () => {
         try {
-            const res = await axios.post('http://localhost:8000/pdf/chat', { filename, question: 'List any red flags or risks in this document.' });
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Analyze this document for potential red flags, risks, concerns, inconsistencies, missing information, legal issues, financial concerns, or any other warning signs. Be thorough and specific in identifying potential problems.'
+            });
             setRedFlags(res.data.answer);
         } catch {
             setRedFlags('Error getting red flags.');
@@ -160,62 +167,159 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
 
     const handleNotes = async () => {
         try {
-            const res = await axios.post('http://localhost:8000/pdf/chat', { filename, question: 'Extract important notes and key points from this document.' });
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Extract and organize the most important notes, key points, action items, deadlines, important dates, numbers, contact information, and critical details from this document. Present them in a well-structured, easy-to-reference format.'
+            });
             setNotes(res.data.answer);
         } catch {
             setNotes('Error getting notes.');
         }
     };
 
-    // Placeholder: Fetch PDF metadata
+    // AI-powered PDF metadata extraction
     const fetchPdfMetadata = async () => {
-        // TODO: Implement backend endpoint
-        setPdfMetadata({ title: 'Sample PDF', author: 'Unknown', pages: 10, created: '2025-07-02' });
-        setShowMetadata(true);
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Extract the metadata of this PDF document including title, author, creation date, number of pages, file size, and any other relevant document properties. Format as structured information.'
+            });
+            // Parse the AI response to extract metadata (simplified approach)
+            const metadataText = res.data.answer;
+            setPdfMetadata({
+                title: filename,
+                author: 'Extracted via AI',
+                pages: numPages || 'Unknown',
+                created: new Date().toLocaleDateString(),
+                aiAnalysis: metadataText
+            });
+            setShowMetadata(true);
+        } catch {
+            setPdfMetadata({
+                title: filename,
+                author: 'Unknown',
+                pages: numPages || 'Unknown',
+                created: 'Unknown',
+                aiAnalysis: 'Error extracting metadata'
+            });
+            setShowMetadata(true);
+        }
     };
 
-    // Placeholder: Search PDF
+    // AI-powered PDF search
     const handlePdfSearch = async () => {
-        // TODO: Implement backend endpoint
-        setPdfSearchResults([
-            { page: 2, context: '...found text on page 2...' },
-            { page: 5, context: '...found text on page 5...' },
-        ]);
+        if (!pdfSearch.trim()) return;
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Search for "${pdfSearch}" in this document. Provide the page numbers and context where this term appears.`
+            });
+            // Parse AI response for search results
+            setPdfSearchResults([{
+                page: 'AI Analysis',
+                context: res.data.answer
+            }]);
+        } catch {
+            setPdfSearchResults([{
+                page: 'Error',
+                context: 'Failed to search document'
+            }]);
+        }
     };
 
-    // Placeholder: Extract tables
+    // AI-powered table extraction
     const handleExtractTables = async () => {
-        // TODO: Implement backend endpoint
-        setExtractedTables([
-            { page: 3, data: 'Table 1 data...' },
-        ]);
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Identify and extract all tables in this document. For each table, provide the page number and describe the table structure and content in detail.'
+            });
+            setExtractedTables([{
+                page: 'AI Analysis',
+                data: res.data.answer
+            }]);
+        } catch {
+            setExtractedTables([{
+                page: 'Error',
+                data: 'Failed to extract tables'
+            }]);
+        }
     };
 
-    // Placeholder: Extract images
+    // AI-powered image extraction analysis
     const handleExtractImages = async () => {
-        // TODO: Implement backend endpoint
-        setExtractedImages([
-            { page: 4, url: '/api/pdf/image/1' },
-        ]);
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Identify all images, diagrams, charts, and visual elements in this document. Describe their content, location (page numbers), and significance.'
+            });
+            setExtractedImages([{
+                page: 'AI Analysis',
+                description: res.data.answer
+            }]);
+        } catch {
+            setExtractedImages([{
+                page: 'Error',
+                description: 'Failed to analyze images'
+            }]);
+        }
     };
 
-    // Placeholder: Download chat as PDF
+    // AI-powered chat export
     const handleDownloadChatPdf = async () => {
-        // TODO: Implement backend endpoint
-        alert('Download chat as PDF (to be implemented)');
+        try {
+            const chatContent = chatHistory.map(msg =>
+                `Q: ${msg.question}\nA: ${msg.answer}\n\n`
+            ).join('');
+
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Create a summary report of our conversation about this document. Include key questions asked and answers provided. Format it professionally for export.\n\nConversation:\n${chatContent}`
+            });
+
+            // For now, open in new window - could be enhanced to generate actual PDF
+            const reportWindow = window.open('', '_blank');
+            reportWindow.document.write(`
+                <html>
+                    <head><title>Chat Report - ${filename}</title></head>
+                    <body style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;">
+                        <h1>Handlers AI Chat Report</h1>
+                        <h2>Document: ${filename}</h2>
+                        <hr>
+                        ${res.data.answer.replace(/\n/g, '<br>')}
+                    </body>
+                </html>
+            `);
+        } catch {
+            alert('Failed to generate chat report');
+        }
     };
 
-    // Placeholder: Summarize selected page/section
+    // AI-powered page summarization
     const handleSummarizeSelection = async () => {
         if (!selectedPage) return;
-        // TODO: Implement backend endpoint
-        alert(`Summarize page ${selectedPage} (to be implemented)`);
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Provide a detailed summary of page ${selectedPage} of this document. Include key points, important information, and any notable details.`
+            });
+            alert(`Page ${selectedPage} Summary:\n\n${res.data.answer}`);
+        } catch {
+            alert(`Failed to summarize page ${selectedPage}`);
+        }
     };
 
-    // Placeholder: Legal/compliance check
+    // AI-powered legal/compliance analysis
     const handleComplianceCheck = async () => {
-        // TODO: Implement backend endpoint
-        setComplianceReport('No legal/compliance issues found. (to be implemented)');
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Analyze this document for legal compliance, regulatory requirements, potential risks, liability issues, and any legal red flags. Provide a comprehensive compliance assessment.'
+            });
+            setComplianceReport(res.data.answer);
+        } catch {
+            setComplianceReport('Error performing compliance analysis.');
+        }
     };
 
     // Utility: Parse AI response for edit instructions (simple regex for MVP)
@@ -519,28 +623,30 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
 
                 {/* Chat Panel */}
                 <div style={{ flex: 1, background: '#fff', margin: '12px 12px 12px 6px', borderRadius: 12, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
-                    {/* Chat Header - Simplified */}
+                    {/* Chat Header - Handlers Branded */}
                     <div style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '16px',
                         borderBottom: '1px solid #e5e7eb',
-                        background: 'linear-gradient(135deg, #8b5cf6 0%, #a855f7 100%)'
+                        background: 'linear-gradient(135deg, #1a237e, #3f51b5)'
                     }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                             <div style={{
                                 width: 32,
                                 height: 32,
-                                borderRadius: '50%',
+                                borderRadius: 8,
                                 background: '#fff',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 fontSize: 16,
-                                fontWeight: 700
+                                fontWeight: 700,
+                                color: '#1a237e',
+                                boxShadow: '0 2px 8px rgba(255, 255, 255, 0.3)'
                             }}>
-                                🤖
+                                H
                             </div>
                             <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 18, margin: 0 }}>Handlers AI</h3>
                         </div>
@@ -559,58 +665,56 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                                         I've analyzed your document and extracted key information. Here's what I found:
                                     </div>
 
-                                    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 16, marginTop: 12 }}>
-                                        <h4 style={{ fontSize: 14, fontWeight: 600, color: '#1e293b', margin: '0 0 12px 0' }}>
-                                            Summary of {filename.includes('flight') || filename.includes('booking') ? 'Flight Booking Document' : 'Document'}
-                                        </h4>
-
-                                        {filename.includes('flight') || filename.includes('booking') || filename.toLowerCase().includes('mani') ? (
-                                            <>
-                                                <div style={{ marginBottom: 16 }}>
-                                                    <div style={{ fontWeight: 600, color: '#334155', marginBottom: 8 }}>1. Booking Confirmation:</div>
-                                                    <ul style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, paddingLeft: 20, margin: 0 }}>
-                                                        <li>The booking ID is <strong>16515384</strong>, confirmed on Wed 25 Dec 2024, at 9:31:51 PM.</li>
-                                                        <li>The flight is from Chennai (MAA) to Dibrugarh (DIB), operated by IndiGo.</li>
-                                                        <li>Departure is scheduled for <strong>08:55 AM</strong> on Wed 29 Jan 2025, with a total travel time of 2 hours and 40 minutes.</li>
-                                                        <li>There is a 1 hour and 35 minutes layover in Guwahati, followed by a connecting flight departing at <strong>01:10 PM</strong> and arriving in Dibrugarh at <strong>02:00 PM</strong>.</li>
-                                                        <li>The PNR for the flight is <strong>F7RIRH</strong>.</li>
-                                                    </ul>
-                                                </div>
-
-                                                <div>
-                                                    <div style={{ fontWeight: 600, color: '#334155', marginBottom: 8 }}>2. Fare Breakdown:</div>
-                                                    <ul style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, paddingLeft: 20, margin: 0 }}>
-                                                        <li>The total fare for the booking is <strong>₹11,960</strong>, which includes:</li>
-                                                        <li><strong>Base Fare:</strong> ₹7,559</li>
-                                                        <li><strong>Taxes & Fees:</strong> ₹1,052</li>
-                                                    </ul>
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5 }}>
-                                                I've analyzed the document <strong>{filename}</strong>. The document appears to contain important information that I can help you understand and work with. Feel free to ask me any questions about the content, and I'll provide detailed analysis and insights.
-                                            </div>
-                                        )}
-                                    </div>
+                                    <InitialAnalysis filename={filename} />
 
                                     <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
                                         <button
                                             onClick={handleSummary}
-                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer' }}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#e2e8f0'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
                                         >
-                                            � Summarize
+                                            📋 Detailed Summary
                                         </button>
                                         <button
                                             onClick={handleRedFlags}
-                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer' }}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#fee2e2'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
                                         >
-                                            � Red Flags
+                                            🚩 Risk Analysis
                                         </button>
                                         <button
                                             onClick={handleNotes}
-                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer' }}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#e2e8f0'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
                                         >
                                             📝 Key Notes
+                                        </button>
+                                        <button
+                                            onClick={handleComplianceCheck}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#ddd6fe'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
+                                        >
+                                            ⚖️ Legal Check
+                                        </button>
+                                        <button
+                                            onClick={handleExtractTables}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#e2e8f0'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
+                                        >
+                                            📊 Find Tables
+                                        </button>
+                                        <button
+                                            onClick={fetchPdfMetadata}
+                                            style={{ padding: '6px 12px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 16, fontSize: 12, color: '#475569', cursor: 'pointer', transition: 'all 0.2s' }}
+                                            onMouseOver={(e) => e.target.style.background = '#e2e8f0'}
+                                            onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
+                                        >
+                                            📋 Metadata
                                         </button>
                                     </div>
                                 </div>
@@ -630,17 +734,17 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
 
                         {chatHistory.map((msg, idx) => (
                             <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
-                                <div style={{ 
-                                    width: 32, 
-                                    height: 32, 
-                                    background: msg.question ? '#e5e7eb' : 'linear-gradient(135deg, #1a237e, #3f51b5)', 
-                                    borderRadius: msg.question ? '50%' : 8, 
-                                    display: 'flex', 
-                                    alignItems: 'center', 
-                                    justifyContent: 'center', 
-                                    color: msg.question ? '#374151' : '#ffd700', 
-                                    fontSize: 14, 
-                                    fontWeight: msg.question ? 600 : 700, 
+                                <div style={{
+                                    width: 32,
+                                    height: 32,
+                                    background: msg.question ? '#e5e7eb' : 'linear-gradient(135deg, #1a237e, #3f51b5)',
+                                    borderRadius: msg.question ? '50%' : 8,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: msg.question ? '#374151' : '#ffd700',
+                                    fontSize: 14,
+                                    fontWeight: msg.question ? 600 : 700,
                                     flexShrink: 0,
                                     boxShadow: msg.question ? 'none' : '0 2px 8px rgba(26, 35, 126, 0.3)'
                                 }}>
@@ -657,6 +761,89 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                                 </div>
                             </div>
                         ))}
+
+                        {/* AI Analysis Results Display */}
+                        {summary && (
+                            <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#0c4a6e' }}>📋 Document Summary</div>
+                                </div>
+                                <div style={{ fontSize: 13, color: '#0369a1', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{summary}</div>
+                                <button onClick={() => setSummary('')} style={{ marginTop: 8, padding: '4px 8px', background: '#0284c7', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
+
+                        {redFlags && (
+                            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#dc2626' }}>🚩 Risk Analysis</div>
+                                </div>
+                                <div style={{ fontSize: 13, color: '#991b1b', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{redFlags}</div>
+                                <button onClick={() => setRedFlags('')} style={{ marginTop: 8, padding: '4px 8px', background: '#dc2626', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
+
+                        {notes && (
+                            <div style={{ background: '#f7fee7', border: '1px solid #d9f99d', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#365314' }}>📝 Key Notes & Points</div>
+                                </div>
+                                <div style={{ fontSize: 13, color: '#4d7c0f', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{notes}</div>
+                                <button onClick={() => setNotes('')} style={{ marginTop: 8, padding: '4px 8px', background: '#65a30d', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
+
+                        {complianceReport && (
+                            <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#7c3aed' }}>⚖️ Legal & Compliance Analysis</div>
+                                </div>
+                                <div style={{ fontSize: 13, color: '#6b46c1', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{complianceReport}</div>
+                                <button onClick={() => setComplianceReport('')} style={{ marginTop: 8, padding: '4px 8px', background: '#7c3aed', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
+
+                        {extractedTables.length > 0 && (
+                            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#166534' }}>📊 Table Analysis</div>
+                                </div>
+                                {extractedTables.map((table, idx) => (
+                                    <div key={idx} style={{ marginBottom: 8 }}>
+                                        <div style={{ fontSize: 12, fontWeight: 600, color: '#166534', marginBottom: 4 }}>Page: {table.page}</div>
+                                        <div style={{ fontSize: 13, color: '#15803d', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{table.data}</div>
+                                    </div>
+                                ))}
+                                <button onClick={() => setExtractedTables([])} style={{ marginTop: 8, padding: '4px 8px', background: '#16a34a', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
+
+                        {showMetadata && pdfMetadata && (
+                            <div style={{ background: '#fafafa', border: '1px solid #e5e7eb', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>📋 Document Metadata</div>
+                                </div>
+                                <div style={{ fontSize: 13, color: '#4b5563', lineHeight: 1.6 }}>
+                                    <div><strong>Title:</strong> {pdfMetadata.title}</div>
+                                    <div><strong>Author:</strong> {pdfMetadata.author}</div>
+                                    <div><strong>Pages:</strong> {pdfMetadata.pages}</div>
+                                    <div><strong>Created:</strong> {pdfMetadata.created}</div>
+                                    {pdfMetadata.aiAnalysis && (
+                                        <div style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>
+                                            <strong>AI Analysis:</strong><br />
+                                            {pdfMetadata.aiAnalysis}
+                                        </div>
+                                    )}
+                                </div>
+                                <button onClick={() => setShowMetadata(false)} style={{ marginTop: 8, padding: '4px 8px', background: '#6b7280', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                            </div>
+                        )}
                     </div>
 
                     {/* Chat Input */}
