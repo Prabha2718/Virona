@@ -12,19 +12,55 @@ router = APIRouter()
 
 UPLOAD_DIR = os.path.join(os.path.dirname(__file__), '../uploads')
 
+@router.get("/health")
+async def health_check():
+    return {"status": "ok", "message": "PDF service is running"}
+
 @router.post("/upload")
 async def upload_pdf(file: UploadFile = File(...)):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    
     # Ensure upload directory exists
     if not os.path.exists(UPLOAD_DIR):
         os.makedirs(UPLOAD_DIR)
+    
     file_location = os.path.join(UPLOAD_DIR, file.filename)
+    
+    # Save file first
     with open(file_location, "wb") as f:
         f.write(await file.read())
-    # Extract text from PDF
-    text = pdf_utils.extract_text_from_pdf(file_location)
+    
+    # Extract text from PDF in a separate thread to avoid blocking
+    def extract_text_sync():
+        try:
+            return pdf_utils.extract_text_from_pdf(file_location)
+        except Exception as e:
+            print(f"Error extracting text from {file.filename}: {e}")
+            return f"Error extracting text: {str(e)}"
+    
+    # Run text extraction with timeout
+    try:
+        loop = asyncio.get_event_loop()
+        with ThreadPoolExecutor() as executor:
+            text = await asyncio.wait_for(
+                loop.run_in_executor(executor, extract_text_sync),
+                timeout=30.0  # 30 second timeout for text extraction
+            )
+    except asyncio.TimeoutError:
+        text = f"Text extraction timed out for large file: {file.filename}"
+    except Exception as e:
+        text = f"Error during text extraction: {str(e)}"
+    
     # Store in memory for chat
     pdf_memory.pdf_text_store[file.filename] = text
-    return {"filename": file.filename, "text": text[:500]}  # Return first 500 chars for preview
+    
+    return {
+        "filename": file.filename, 
+        "text": text[:500],  # Return first 500 chars for preview
+        "size": len(text),
+        "status": "success"
+    }
 
 @router.post("/chat")
 async def chat_with_pdf(payload: dict):
@@ -109,3 +145,10 @@ async def download_pdf_content(filename: str, as_docx: bool = False):
         with open(export_path, 'w', encoding='utf-8') as f:
             f.write(text)
         return FileResponse(export_path, media_type='text/plain', filename=txt_filename)
+
+@router.get("/file")
+def get_pdf_file(filename: str):
+    file_path = os.path.join(UPLOAD_DIR, filename)
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="PDF file not found.")
+    return FileResponse(file_path, media_type="application/pdf", filename=filename)
