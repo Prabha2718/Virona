@@ -55,11 +55,15 @@ async def upload_pdf(file: UploadFile = File(...)):
     # Store in memory for chat
     pdf_memory.pdf_text_store[file.filename] = text
     
+    # Generate PDF viewer URL
+    pdf_url = f"/api/pdf/file?filename={file.filename}"
+    
     return {
         "filename": file.filename, 
-        "text": text[:500],  # Return first 500 chars for preview
+        "pdf_url": pdf_url,  # URL for PDF viewer
         "size": len(text),
-        "status": "success"
+        "status": "success",
+        "message": "PDF uploaded successfully and ready for viewing"
     }
 
 @router.post("/chat")
@@ -151,4 +155,14 @@ def get_pdf_file(filename: str):
     file_path = os.path.join(UPLOAD_DIR, filename)
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="PDF file not found.")
-    return FileResponse(file_path, media_type="application/pdf", filename=filename)
+    
+    # Return PDF with headers optimized for viewing in browser
+    return FileResponse(
+        file_path, 
+        media_type="application/pdf", 
+        filename=filename,
+        headers={
+            "Content-Disposition": "inline",  # Display in browser instead of download
+            "Cache-Control": "no-cache"
+        }
+    )

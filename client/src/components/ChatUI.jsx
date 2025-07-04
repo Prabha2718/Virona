@@ -14,10 +14,9 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
     const [pdfMetadata, setPdfMetadata] = useState(null);
     const [pdfSearch, setPdfSearch] = useState('');
     const [pdfSearchResults, setPdfSearchResults] = useState([]);
-    const [selectedPage, setSelectedPage] = useState(null);
+    const [selectedPage, setSelectedPage] = useState(1); // Initialize to page 1
     const [extractedTables, setExtractedTables] = useState([]);
     const [extractedImages, setExtractedImages] = useState([]);
-    const [showPdfViewer, setShowPdfViewer] = useState(true);
     const [showMetadata, setShowMetadata] = useState(false);
     const [complianceReport, setComplianceReport] = useState('');
     const [numPages, setNumPages] = useState(null);
@@ -29,6 +28,8 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
     const hasLoadedPdf = useRef(false);
     const inputRef = useRef(null);
     const sendButtonRef = useRef(null);
+    const pdfPanelRef = useRef(null);
+    const [pdfPanelWidth, setPdfPanelWidth] = useState(0);
 
     const [scale, setScale] = useState(1.0);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -37,16 +38,23 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
     // Use pdfVersion to bust cache
     const pdfUrl = filename ? `http://localhost:8000/pdf/file?filename=${encodeURIComponent(filename)}&v=${pdfVersion}` : null;
 
+    // Debug logging
+    React.useEffect(() => {
+        console.log('ChatUI Props:', { filename, pdfUrl });
+    }, [filename, pdfUrl]);
+
     const onDocumentLoadSuccess = ({ numPages }) => {
+        console.log('PDF loaded successfully:', filename, 'Pages:', numPages);
         setNumPages(numPages);
         setPdfLoading(false);
         if (!hasLoadedPdf.current) {
-            setSelectedPage(1);
+            setSelectedPage(1); // Always start at page 1
             hasLoadedPdf.current = true;
         }
     };
 
     const onDocumentLoadStart = () => {
+        console.log('PDF loading started:', filename, 'URL:', pdfUrl);
         setPdfLoading(true);
     };
 
@@ -58,16 +66,16 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
     // Credit check before chat ask
     const handleAsk = async () => {
         if (!question.trim() || isLoading) return;
-        // Check credits before allowing chat
-        try {
-            const res = await axios.post('http://localhost:8000/user/use_credit', `username=${encodeURIComponent(user)}&feature=extract`, {
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-            });
-            setCredits(res.data.credits);
-        } catch (err) {
-            setToast({ show: true, message: err.response?.data?.detail || 'Not enough credits', type: 'error' });
-            return;
-        }
+        // Credit check temporarily disabled - DeepSeek chat is available
+        // try {
+        //     const res = await axios.post('http://localhost:8000/user/use_credit', `username=${encodeURIComponent(user)}&feature=extract`, {
+        //         headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+        //     });
+        //     setCredits(res.data.credits);
+        // } catch (err) {
+        //     setToast({ show: true, message: err.response?.data?.detail || 'Not enough credits', type: 'error' });
+        //     return;
+        // }
 
         const currentQuestion = question.trim();
 
@@ -440,12 +448,25 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
         }
     };
 
-
-
-
+    // Update pdfPanelWidth on mount and whenever the panel resizes
+    useEffect(() => {
+        if (!pdfPanelRef.current) return;
+        function updateWidth() {
+            if (pdfPanelRef.current) {
+                // Account for padding/margins (subtract a small buffer for scrollbars)
+                const width = pdfPanelRef.current.offsetWidth - 20;
+                setPdfPanelWidth(Math.max(width, 200));
+            }
+        }
+        updateWidth();
+        // Use ResizeObserver for robust width tracking
+        const observer = new window.ResizeObserver(updateWidth);
+        observer.observe(pdfPanelRef.current);
+        return () => observer.disconnect();
+    }, []);
 
     return (
-        <div className="chat-ui" style={{ display: 'flex', height: '100vh', background: '#f8f9fa', flexDirection: 'row', width: '100%' }}>
+        <div className="chat-ui" style={{ display: 'flex', height: '100vh', width: '100%', flexDirection: 'row', minWidth: 0, overflow: 'hidden', background: '#f8f9fa' }}>
             {/* Sidebar - File List */}
             <div style={{
                 width: sidebarCollapsed ? 60 : 280,
@@ -456,7 +477,9 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                 padding: 0,
                 transition: 'width 0.3s ease',
                 position: 'relative',
-                flexShrink: 0
+                flexShrink: 0,
+                minWidth: 0,
+                overflow: 'hidden'
             }}>
 
 
@@ -535,10 +558,10 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                 )}
             </div>
 
-            {/* Main Content Split */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'row', height: '100vh' }}>
+            {/* Main Content Split: PDF and Chat side by side */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'row', height: '100vh', minWidth: 0, overflow: 'hidden' }}>
                 {/* PDF Panel */}
-                <div style={{ flex: 2, background: '#fff', margin: '12px 6px 12px 12px', borderRadius: 12, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <div ref={pdfPanelRef} style={{ flex: '0 1 60%', minWidth: 0, maxWidth: '100%', background: '#fff', margin: '12px 2px 12px 12px', borderRadius: 12, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box', padding: 0 }}>
                     {/* PDF Header */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid #e5e7eb', background: '#fff' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: '#111827' }}>
@@ -554,17 +577,6 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                                 title="Download PDF"
                             >📥</button>
                             <button
-                                onClick={() => {
-                                    if (pdfUrl) {
-                                        const printWindow = window.open(pdfUrl, '_blank');
-                                        printWindow && printWindow.focus();
-                                        // Print dialog will show after load, but can't guarantee auto-print due to browser security.
-                                    }
-                                }}
-                                style={{ padding: '6px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
-                                title="Print PDF"
-                            >🖨️</button>
-                            <button
                                 onClick={() => handleDownload(true)}
                                 style={{ padding: '6px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
                                 title="Download as DOCX"
@@ -573,56 +585,91 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                     </div>
 
                     {/* PDF Viewer */}
-                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f9fafb', position: 'relative' }}>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#f9fafb', position: 'relative', boxSizing: 'border-box', padding: 0, minHeight: 0 }}>
                         {pdfLoading && (
                             <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(255,255,255,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20 }}>
                                 <div className="loading-spinner"></div>
                             </div>
                         )}
-                        {pdfUrl ? (
-                            <Document
-                                file={pdfUrl}
-                                onLoadSuccess={onDocumentLoadSuccess}
-                                onLoadStart={onDocumentLoadStart}
-                                loading={<span>Loading PDF...</span>}
-                                error={<span>Failed to load PDF.</span>}
-                            >
-                                {Array.from(new Array(numPages), (el, index) => (
-                                    <Page
-                                        key={`page_${index + 1}`}
-                                        pageNumber={index + 1}
-                                        width={Math.min(800, window.innerWidth * 0.5)}
-                                        scale={scale}
-                                        loading={<span>Loading page...</span>}
-                                        renderTextLayer={false}
-                                        renderAnnotationLayer={false}
-                                    />
-                                ))}
-                            </Document>
-                        ) : (
-                            <div style={{ color: '#ef4444', fontSize: 16, fontWeight: 600, textAlign: 'center' }}>
-                                Failed to load PDF.
-                            </div>
-                        )}
-                    </div>
 
-                    {/* PDF Controls */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', borderTop: '1px solid #e5e7eb', background: '#f9fafb' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <button onClick={() => setScale(s => Math.max(0.5, s - 0.1))} disabled={scale <= 0.5} style={{ padding: '4px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: scale <= 0.5 ? 'not-allowed' : 'pointer', fontSize: 14 }}>-</button>
-                            <span style={{ fontSize: 12, color: '#6b7280' }}>Zoom: {(scale * 100).toFixed(0)}%</span>
-                            <button onClick={() => setScale(s => Math.min(2, s + 0.1))} disabled={scale >= 2} style={{ padding: '4px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: scale >= 2 ? 'not-allowed' : 'pointer', fontSize: 14 }}>+</button>
+                        {/* PDF Document Container (scrollable) */}
+                        <div style={{
+                            flex: 1,
+                            minHeight: 0,
+                            overflow: 'auto',
+                            padding: '10px',
+                            boxSizing: 'border-box',
+                            display: 'flex',
+                            justifyContent: 'center',
+                            alignItems: 'flex-start'
+                        }}>
+                            {pdfUrl ? (
+                                <Document
+                                    file={pdfUrl}
+                                    onLoadSuccess={onDocumentLoadSuccess}
+                                    onLoadStart={onDocumentLoadStart}
+                                    onLoadError={(error) => {
+                                        console.error('PDF load error:', error);
+                                        console.log('Failed URL:', pdfUrl);
+                                        setPdfLoading(false);
+                                    }}
+                                    loading={<span>Loading PDF...</span>}
+                                    error={<span>Failed to load PDF. Check console for details.</span>}
+                                >
+                                    {selectedPage && pdfPanelWidth > 0 && (
+                                        <Page
+                                            pageNumber={selectedPage}
+                                            width={pdfPanelWidth * scale}
+                                            loading={<span>Loading page...</span>}
+                                            renderTextLayer={false}
+                                            renderAnnotationLayer={false}
+                                        />
+                                    )}
+                                </Document>
+                            ) : (
+                                <div style={{ color: '#ef4444', fontSize: 16, fontWeight: 600, textAlign: 'center' }}>
+                                    Failed to load PDF.
+                                </div>
+                            )}
                         </div>
-                        {numPages && (
-                            <div style={{ fontSize: 12, color: '#6b7280' }}>
-                                Page 1 of {numPages}
+
+                        {/* PDF Controls (always visible at bottom) */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', borderTop: '1px solid #e5e7eb', background: '#f9fafb', flexShrink: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <button onClick={() => setScale(s => Math.max(0.3, s - 0.1))} disabled={scale <= 0.3} style={{ padding: '4px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: scale <= 0.3 ? 'not-allowed' : 'pointer', fontSize: 14 }}>-</button>
+                                <span style={{ fontSize: 12, color: '#6b7280', minWidth: '70px', textAlign: 'center' }}>Zoom: {(scale * 100).toFixed(0)}%</span>
+                                <button onClick={() => setScale(s => Math.min(3, s + 0.1))} disabled={scale >= 3} style={{ padding: '4px 8px', background: '#f3f4f6', border: 'none', borderRadius: 4, cursor: scale >= 3 ? 'not-allowed' : 'pointer', fontSize: 14 }}>+</button>
+                                <button onClick={() => setScale(1)} style={{ padding: '4px 8px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, marginLeft: 4 }}>Fit</button>
                             </div>
-                        )}
+
+                            {/* Page Navigation */}
+                            {numPages && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <button
+                                        onClick={() => setSelectedPage(Math.max(1, selectedPage - 1))}
+                                        disabled={selectedPage <= 1}
+                                        style={{ padding: '4px 8px', background: selectedPage <= 1 ? '#f3f4f6' : '#3b82f6', color: selectedPage <= 1 ? '#6b7280' : '#fff', border: 'none', borderRadius: 4, cursor: selectedPage <= 1 ? 'not-allowed' : 'pointer', fontSize: 12 }}
+                                    >
+                                        ← Prev
+                                    </button>
+                                    <span style={{ fontSize: 12, color: '#6b7280', minWidth: '80px', textAlign: 'center' }}>
+                                        Page {selectedPage} of {numPages}
+                                    </span>
+                                    <button
+                                        onClick={() => setSelectedPage(Math.min(numPages, selectedPage + 1))}
+                                        disabled={selectedPage >= numPages}
+                                        style={{ padding: '4px 8px', background: selectedPage >= numPages ? '#f3f4f6' : '#3b82f6', color: selectedPage >= numPages ? '#6b7280' : '#fff', border: 'none', borderRadius: 4, cursor: selectedPage >= numPages ? 'not-allowed' : 'pointer', fontSize: 12 }}
+                                    >
+                                        Next →
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
 
                 {/* Chat Panel */}
-                <div style={{ flex: 1, background: '#fff', margin: '12px 12px 12px 6px', borderRadius: 12, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+                <div style={{ flex: '0 1 40%', minWidth: 0, maxWidth: '100%', background: '#fff', margin: '12px 12px 12px 2px', borderRadius: 12, boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
                     {/* Chat Header - Handlers Branded */}
                     <div style={{
                         display: 'flex',
@@ -652,7 +699,6 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                         </div>
                     </div>
 
-                    {/* Dynamic Summary Section */}
                     {/* Chat History */}
                     <div style={{ flex: 1, overflowY: 'auto', padding: '16px', background: '#fff' }}>
                         {chatHistory.length === 0 && filename && (
@@ -662,10 +708,8 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                                 </div>
                                 <div style={{ flex: 1 }}>
                                     <div style={{ fontSize: 14, color: '#111827', marginBottom: 8, fontWeight: 600 }}>
-                                        I've analyzed your document and extracted key information. Here's what I found:
+                                        Your PDF is loaded and ready. You can view it on the left and ask questions about it here.
                                     </div>
-
-                                    <InitialAnalysis filename={filename} />
 
                                     <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
                                         <button
@@ -674,7 +718,7 @@ const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user
                                             onMouseOver={(e) => e.target.style.background = '#e2e8f0'}
                                             onMouseOut={(e) => e.target.style.background = '#f1f5f9'}
                                         >
-                                            📋 Detailed Summary
+                                            📋 Summary
                                         </button>
                                         <button
                                             onClick={handleRedFlags}
