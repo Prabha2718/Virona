@@ -1,0 +1,2264 @@
+import React, { useState, useRef, useEffect } from 'react';
+import axios from 'axios';
+import { Document, Page, pdfjs } from 'react-pdf';
+import InitialAnalysis from './InitialAnalysis';
+
+const ChatUI = ({ filename, chatHistory, setChatHistory, answer, setAnswer, user }) => {
+    const [question, setQuestion] = useState('');
+    const [summary, setSummary] = useState('');
+    const [redFlags, setRedFlags] = useState('');
+    const [notes, setNotes] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const [streamingAnswer, setStreamingAnswer] = useState('');
+    const [streamingIdx, setStreamingIdx] = useState(null);
+    const [pdfMetadata, setPdfMetadata] = useState(null);
+    const [pdfSearch, setPdfSearch] = useState('');
+    const [pdfSearchResults, setPdfSearchResults] = useState([]);
+    const [selectedPage, setSelectedPage] = useState(1); // Initialize to page 1
+    const [extractedTables, setExtractedTables] = useState([]);
+    const [extractedImages, setExtractedImages] = useState([]);
+    const [showMetadata, setShowMetadata] = useState(false);
+    const [complianceReport, setComplianceReport] = useState('');
+    const [numPages, setNumPages] = useState(null);
+    const [pendingEdit, setPendingEdit] = useState(null); // { instruction, page, oldText, newText }
+    const [editStatus, setEditStatus] = useState(''); // '', 'pending', 'success', 'error'
+    const [pdfVersion, setPdfVersion] = useState(0); // increment to force reload
+    const [pdfLoading, setPdfLoading] = useState(false);
+    const [toast, setToast] = useState({ show: false, message: '', type: '' });
+    const hasLoadedPdf = useRef(false);
+    const inputRef = useRef(null);
+    const sendButtonRef = useRef(null);
+    const pdfPanelRef = useRef(null);
+    const [pdfPanelWidth, setPdfPanelWidth] = useState(0);
+
+    const [scale, setScale] = useState(1.0);
+    const [rotation, setRotation] = useState(0); // NEW: rotation state
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+    const fileInputRef = useRef(null);
+
+    // Use pdfVersion to bust cache
+    const pdfUrl = filename ? `http://localhost:8000/pdf/file?filename=${encodeURIComponent(filename)}&v=${pdfVersion}` : null;
+
+    // Debug logging
+    useEffect(() => {
+        console.log('ChatUI Props:', { filename, pdfUrl });
+    }, [filename, pdfUrl]);
+
+    const onDocumentLoadSuccess = ({ numPages }) => {
+        console.log('PDF loaded successfully:', filename, 'Pages:', numPages);
+        setNumPages(numPages);
+        setPdfLoading(false);
+        if (!hasLoadedPdf.current) {
+            setSelectedPage(1); // Always start at page 1
+            hasLoadedPdf.current = true;
+        }
+    };
+
+    const onDocumentLoadStart = () => {
+        console.log('PDF loading started:', filename, 'URL:', pdfUrl);
+        setPdfLoading(true);
+    };
+
+    useEffect(() => {
+        // Reset hasLoadedPdf if filename changes
+        hasLoadedPdf.current = false;
+    }, [filename]);
+
+    // Credit check before chat ask
+    const handleAsk = async () => {
+        if (!question.trim() || isLoading) return;
+        // Credit check temporarily disabled - DeepSeek chat is available
+        // try {
+        //     const params = new URLSearchParams({
+        //         username: user,
+        //         feature: 'extract'
+        //     });
+        //     const res = await axios.post(`http://localhost:8000/user/use_credit?${params}`, {}, {
+        //         headers: { 'Content-Type': 'application/json' }
+        //     });
+        //     setCredits(res.data.credits);
+        // } catch (err) {
+        //     const errorDetail = err.response?.data?.detail || err.response?.data || 'Not enough credits';
+        //     const safeErrorMessage = typeof errorDetail === 'string' ? errorDetail : 
+        //         (errorDetail ? JSON.stringify(errorDetail) : 'Not enough credits');
+        //     setToast({ show: true, message: safeErrorMessage, type: 'error' });
+        //     return;
+        // }
+
+        const currentQuestion = question.trim();
+
+        // Add visual feedback - custom static
+        if (inputRef.current) {
+            inputRef.current.style.backgroundColor = 'rgba(102, 126, 234, 0.1)';
+            setTimeout(() => inputRef.current && (inputRef.current.style.backgroundColor = 'transparent'), 500);
+        }
+        if (sendButtonRef.current) {
+            sendButtonRef.current.style.backgroundColor = 'rgba(102, 126, 234, 0.8)';
+            setTimeout(() => sendButtonRef.current && (sendButtonRef.current.style.backgroundColor = ''), 300);
+        }
+
+        setQuestion(''); // Clear input immediately for better UX
+        setIsLoading(true);
+        setStreamingAnswer('');
+        setStreamingIdx(chatHistory.length); // Index for the new message
+        setChatHistory((prev) => [...prev, { question: currentQuestion, answer: '' }]);
+
+        try {
+            // Use fetch for streaming
+            const response = await fetch('http://localhost:8000/pdf/chat/stream', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ filename, question: currentQuestion }),
+            });
+            if (!response.body) throw new Error('No response body');
+            const reader = response.body.getReader();
+            let result = '';
+            let done = false;
+            while (!done) {
+                const { value, done: doneReading } = await reader.read();
+                done = doneReading;
+                if (value) {
+                    const chunk = new TextDecoder().decode(value);
+                    // Ensure we only append string data
+                    if (typeof chunk === 'string') {
+                        result += chunk;
+                        setStreamingAnswer(result);
+                        setChatHistory((prev) => {
+                            const updated = [...prev];
+                            updated[updated.length - 1] = { ...updated[updated.length - 1], answer: result };
+                            return updated;
+                        });
+                    }
+                }
+            }
+            setAnswer(result);
+        } catch (err) {
+            setAnswer('Error getting answer.');
+            setChatHistory((prev) => {
+                const updated = [...prev];
+                updated[updated.length - 1] = { ...updated[updated.length - 1], answer: 'Error getting answer.' };
+                return updated;
+            });
+        } finally {
+            setIsLoading(false);
+            setStreamingIdx(null);
+            setStreamingAnswer('');
+        }
+    };
+
+    const handleKeyPress = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            handleAsk();
+        }
+    };
+
+    const handleDownload = async (asDocx) => {
+        const url = `http://localhost:8000/pdf/download?filename=${encodeURIComponent(filename)}&as_docx=${asDocx}`;
+        window.open(url, '_blank');
+    };
+
+    const handleSummary = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Provide a comprehensive summary of this document including: main purpose, key topics covered, important details, conclusions, and overall significance. Structure your response clearly with bullet points for easy reading.'
+            });
+            setSummary(res.data.answer);
+        } catch {
+            setSummary('Error getting summary.');
+        }
+    };
+
+    const handleRedFlags = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Analyze this document for potential red flags, risks, concerns, inconsistencies, missing information, legal issues, financial concerns, or any other warning signs. Be thorough and specific in identifying potential problems.'
+            });
+            setRedFlags(res.data.answer);
+        } catch {
+            setRedFlags('Error getting red flags.');
+        }
+    };
+
+    const handleNotes = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Extract and organize the most important notes, key points, action items, deadlines, important dates, numbers, contact information, and critical details from this document. Present them in a well-structured, easy-to-reference format.'
+            });
+            setNotes(res.data.answer);
+        } catch {
+            setNotes('Error getting notes.');
+        }
+    };
+
+    // AI-powered PDF metadata extraction
+    const fetchPdfMetadata = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Extract the metadata of this PDF document including title, author, creation date, number of pages, file size, and any other relevant document properties. Format as structured information.'
+            });
+            // Parse the AI response to extract metadata (simplified approach)
+            const metadataText = res.data.answer;
+            setPdfMetadata({
+                title: filename,
+                author: 'Extracted via AI',
+                pages: numPages || 'Unknown',
+                created: new Date().toLocaleDateString(),
+                aiAnalysis: metadataText
+            });
+            setShowMetadata(true);
+        } catch {
+            setPdfMetadata({
+                title: filename,
+                author: 'Unknown',
+                pages: numPages || 'Unknown',
+                created: 'Unknown',
+                aiAnalysis: 'Error extracting metadata'
+            });
+            setShowMetadata(true);
+        }
+    };
+
+    // AI-powered PDF search
+    const handlePdfSearch = async () => {
+        if (!pdfSearch.trim()) return;
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Search for "${pdfSearch}" in this document. Provide the page numbers and context where this term appears.`
+            });
+            // Parse AI response for search results
+            setPdfSearchResults([{
+                page: 'AI Analysis',
+                context: res.data.answer
+            }]);
+        } catch {
+            setPdfSearchResults([{
+                page: 'Error',
+                context: 'Failed to search document'
+            }]);
+        }
+    };
+
+    // AI-powered table extraction
+    const handleExtractTables = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Identify and extract all tables in this document. For each table, provide the page number and describe the table structure and content in detail.'
+            });
+            setExtractedTables([{
+                page: 'AI Analysis',
+                data: res.data.answer
+            }]);
+        } catch {
+            setExtractedTables([{
+                page: 'Error',
+                data: 'Failed to extract tables'
+            }]);
+        }
+    };
+
+    // AI-powered image extraction analysis
+    const handleExtractImages = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Identify all images, diagrams, charts, and visual elements in this document. Describe their content, location (page numbers), and significance.'
+            });
+            setExtractedImages([{
+                page: 'AI Analysis',
+                description: res.data.answer
+            }]);
+        } catch {
+            setExtractedImages([{
+                page: 'Error',
+                description: 'Failed to analyze images'
+            }]);
+        }
+    };
+
+    // AI-powered chat export
+    const handleDownloadChatPdf = async () => {
+        try {
+            const chatContent = chatHistory.map(msg =>
+                `Q: ${msg.question}\nA: ${msg.answer}\n\n`
+            ).join('');
+
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Create a summary report of our conversation about this document. Include key questions asked and answers provided. Format it professionally for export.\n\nConversation:\n${chatContent}`
+            });
+
+            // For now, open in new window - could be enhanced to generate actual PDF
+            const reportWindow = window.open('', '_blank');
+            reportWindow.document.write(`
+                <html>
+                    <head><title>Chat Report - ${filename}</title></head>
+                    <body style="font-family: Arial, sans-serif; padding: 20px; line-height: 1.6;">
+                        <h1>Handlers AI Chat Report</h1>
+                        <h2>Document: ${filename}</h2>
+                        <hr>
+                        ${res.data.answer.replace(/\n/g, '<br>')}
+                    </body>
+                </html>
+            `);
+        } catch {
+            alert('Failed to generate chat report');
+        }
+    };
+
+    // AI-powered page summarization
+    const handleSummarizeSelection = async () => {
+        if (!selectedPage) return;
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: `Provide a detailed summary of page ${selectedPage} of this document. Include key points, important information, and any notable details.`
+            });
+            alert(`Page ${selectedPage} Summary:\n\n${res.data.answer}`);
+        } catch {
+            alert(`Failed to summarize page ${selectedPage}`);
+        }
+    };
+
+    // AI-powered legal/compliance analysis
+    const handleComplianceCheck = async () => {
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/chat', {
+                filename,
+                question: 'Analyze this document for legal compliance, regulatory requirements, potential risks, liability issues, and any legal red flags. Provide a comprehensive compliance assessment.'
+            });
+            setComplianceReport(res.data.answer);
+        } catch {
+            setComplianceReport('Error performing compliance analysis.');
+        }
+    };
+
+    // Utility: Parse AI response for edit instructions (simple regex for MVP)
+    function parseEditInstruction(answer) {
+        // Ensure answer is a string
+        if (typeof answer !== 'string') {
+            console.warn('parseEditInstruction received non-string answer:', answer);
+            return null;
+        }
+
+        // Example: "Change 'John Doe' to 'Jane Smith' on page 2"
+        const regex = /change ['"](.+?)['"] to ['"](.+?)['"](?: on page (\d+))?/i;
+        const match = answer.match(regex);
+        if (match) {
+            return {
+                oldText: match[1],
+                newText: match[2],
+                page: match[3] ? parseInt(match[3], 10) : null,
+                instruction: match[0],
+            };
+        }
+        return null;
+    }
+
+    // Watch for new AI answers and check for edit instructions
+    useEffect(() => {
+        if (answer && typeof answer === 'string') {
+            const edit = parseEditInstruction(answer);
+            if (edit) setPendingEdit(edit);
+        }
+    }, [answer]);
+
+    // Call backend to perform PDF edit
+    const handleConfirmEdit = async () => {
+        if (!pendingEdit) return;
+        setEditStatus('pending');
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/edit', {
+                filename,
+                old_text: pendingEdit.oldText,
+                new_text: pendingEdit.newText,
+                page: pendingEdit.page,
+            });
+            if (res.data.success) {
+                setEditStatus('success');
+                hasLoadedPdf.current = false;
+                setSelectedPage(pendingEdit.page || 1);
+                setPdfVersion(v => v + 1);
+                setToast({ show: true, message: 'Edit applied successfully!', type: 'success' });
+            } else {
+                setEditStatus('error');
+                const errorMsg = res.data.error || 'Unknown error';
+                const safeErrorMsg = typeof errorMsg === 'string' ? errorMsg :
+                    (errorMsg ? JSON.stringify(errorMsg) : 'Unknown error');
+                setToast({ show: true, message: 'Edit failed: ' + safeErrorMsg, type: 'error' });
+            }
+        } catch (e) {
+            setEditStatus('error');
+            const errorMsg = e.message || 'Unknown error';
+            const safeErrorMsg = typeof errorMsg === 'string' ? errorMsg :
+                (errorMsg ? JSON.stringify(errorMsg) : 'Unknown error');
+            setToast({ show: true, message: 'Edit failed: ' + safeErrorMsg, type: 'error' });
+        } finally {
+            setPendingEdit(null);
+            setTimeout(() => setEditStatus(''), 2000);
+            setTimeout(() => setToast({ show: false, message: '', type: '' }), 3000);
+        }
+    };
+
+    const handleCancelEdit = () => {
+        setPendingEdit(null);
+    };
+
+    // Credit check before PDF view (when PDF loads)
+    useEffect(() => {
+        if (filename && user && typeof user === 'string' && user.trim()) {
+            const params = new URLSearchParams({
+                username: user,
+                feature: 'view'
+            });
+            axios.post(`http://localhost:8000/user/use_credit?${params}`, {}, {
+                headers: { 'Content-Type': 'application/json' }
+            })
+                .then(res => setCredits(res.data.credits))
+                .catch(err => {
+                    console.error('Credit check error:', err);
+                    const errorDetail = err.response?.data?.detail || err.response?.data || 'Not enough credits to view PDF';
+                    const safeErrorMessage = typeof errorDetail === 'string' ? errorDetail :
+                        (errorDetail ? JSON.stringify(errorDetail) : 'Not enough credits to view PDF');
+                    setToast({ show: true, message: safeErrorMessage, type: 'error' });
+                });
+        }
+    }, [filename, user]);
+
+    // Handler for New File button
+    const handleNewFile = () => {
+        if (fileInputRef.current) {
+            fileInputRef.current.click();
+        }
+    };
+
+    // Handler for file selection from New File button
+    const handleFileSelect = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        // Validate file type
+        if (file.type !== 'application/pdf') {
+            setToast({ show: true, message: 'Please select a PDF file', type: 'error' });
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        setToast({ show: true, message: 'Uploading...', type: 'info' });
+
+        try {
+            const res = await axios.post('http://localhost:8000/pdf/upload', formData, {
+                timeout: 60000
+            });
+
+            setToast({ show: true, message: 'Upload successful!', type: 'success' });
+
+            // Reload the page to show the new file
+            if (res.data && res.data.filename) {
+                window.location.reload();
+            }
+
+            // Clear the file input
+            e.target.value = '';
+
+        } catch (err) {
+            console.error('Upload error:', err);
+            const errorMessage = err.response?.data?.detail ||
+                err.response?.data?.message ||
+                err.message ||
+                'Upload failed';
+            // Ensure errorMessage is always a string
+            const safeErrorMessage = typeof errorMessage === 'string' ? errorMessage :
+                (errorMessage ? JSON.stringify(errorMessage) : 'Upload failed');
+            setToast({ show: true, message: safeErrorMessage, type: 'error' });
+        }
+    };
+
+    // Update pdfPanelWidth on mount and whenever the panel resizes
+    useEffect(() => {
+        if (!pdfPanelRef.current) return;
+        function updateWidth() {
+            if (pdfPanelRef.current) {
+                // Account for padding/margins (subtract a small buffer for scrollbars)
+                const width = pdfPanelRef.current.offsetWidth - 20;
+                setPdfPanelWidth(Math.max(width, 200));
+            }
+        }
+        updateWidth();
+        // Use ResizeObserver for robust width tracking
+        const observer = new window.ResizeObserver(updateWidth);
+        observer.observe(pdfPanelRef.current);
+        return () => observer.disconnect();
+    }, []);
+
+    return (
+        <div className="chat-ui" style={{ display: 'flex', height: '100vh', width: '100%', flexDirection: 'row', minWidth: 0, overflow: 'hidden', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
+            {/* Sidebar - File List */}
+            <div style={{
+                    width: sidebarCollapsed ? 70 : 320,
+                    background: 'rgba(255, 255, 255, 0.98)',
+                    backdropFilter: 'blur(20px)',
+                    borderRight: '1px solid rgba(255, 255, 255, 0.3)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    padding: 0,
+                    position: 'relative',
+                    flexShrink: 0,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(255, 255, 255, 0.05)'
+                }}>
+
+                    {/* Sidebar Brand/Header */}
+                    <div className="sidebar-brand" style={{
+                        padding: sidebarCollapsed ? '20px 10px' : '24px 20px',
+                        borderBottom: '1px solid rgba(255, 255, 255, 0.2)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: sidebarCollapsed ? 'center' : 'space-between',
+                        margin: '16px',
+                        borderRadius: '16px',
+                        position: 'relative',
+                        overflow: 'hidden'
+                    }}>
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+
+                        }}>
+                            <div style={{
+                                width: 40,
+                                height: 40,
+                                background: 'rgba(255, 255, 255, 0.25)',
+                                borderRadius: '12px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backdropFilter: 'blur(10px)',
+                                border: '1px solid rgba(255, 255, 255, 0.3)',
+                                boxShadow: '0 8px 20px rgba(0, 0, 0, 0.1)'
+                            }}>
+                                <svg style={{ width: 24, height: 24, color: '#fff' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                            {!sidebarCollapsed && (
+                                <div>
+                                    {/* Headers removed - blank space */}
+                                </div>
+                            )}
+                        </div>
+                        <button
+                            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                            style={{
+                                background: 'rgba(255, 255, 255, 0.25)',
+                                border: '1px solid rgba(255, 255, 255, 0.3)',
+                                cursor: 'pointer',
+                                padding: '10px',
+                                borderRadius: '12px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backdropFilter: 'blur(10px)',
+                                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)'
+                            }}
+                            onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.35)'}
+                            onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.25)'}
+                        >
+                            <svg style={{
+                                width: 18,
+                                height: 18,
+                                color: '#fff',
+                                transform: sidebarCollapsed ? 'rotate(180deg)' : 'rotate(0deg)'
+                            }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    {/* Search Bar - Responsive */}
+                    <div style={{
+                        padding: sidebarCollapsed ? '0 10px 16px 10px' : '0 20px 16px 20px'
+                    }}>
+                        {sidebarCollapsed ? (
+                            // Collapsed state: Just search icon
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: 'rgba(102, 126, 234, 0.1)',
+                                    borderRadius: '12px',
+                                    padding: '12px',
+                                    border: '1px solid rgba(102, 126, 234, 0.2)',
+
+                                    cursor: 'pointer',
+                                    position: 'relative'
+                                }}
+                                onClick={() => {
+                                    // Toggle sidebar when search is clicked in collapsed mode
+                                    setSidebarCollapsed(false);
+                                    // Small delay to allow sidebar to expand then focus search
+                                    setTimeout(() => {
+                                        const searchInput = document.querySelector('.pdf-search-input');
+                                        if (searchInput) searchInput.focus();
+                                    }, 300);
+                                }}
+                                onMouseEnter={(e) => {
+                                    e.currentTarget.style.background = 'rgba(102, 126, 234, 0.15)';
+                                }}
+                                onMouseLeave={(e) => {
+                                    e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)';
+                                }}
+                                title="Click to expand and search"
+                            >
+                                <svg style={{ width: 18, height: 18, color: '#667eea' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                                {/* Subtle notification dot if there are search results */}
+                                {pdfSearchResults.length > 0 && (
+                                    <div style={{
+                                        position: 'absolute',
+                                        top: '6px',
+                                        right: '6px',
+                                        width: '8px',
+                                        height: '8px',
+                                        borderRadius: '50%',
+                                        background: '#10b981',
+                                        boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.3)'
+                                    }}></div>
+                                )}
+                            </div>
+                        ) : (
+                            // Expanded state: Full search bar
+                            <div style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                background: 'rgba(102, 126, 234, 0.1)',
+                                borderRadius: '12px',
+                                padding: '12px 16px',
+                                gap: 12,
+                                border: '1px solid rgba(102, 126, 234, 0.2)',
+                            }}
+                                onFocus={(e) => {
+                                    e.currentTarget.style.background = 'rgba(102, 126, 234, 0.15)';
+                                    e.currentTarget.style.borderColor = 'rgba(102, 126, 234, 0.4)';
+                                }}
+                                onBlur={(e) => {
+                                    e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)';
+                                    e.currentTarget.style.borderColor = 'rgba(102, 126, 234, 0.2)';
+                                }}
+                            >
+                                <svg style={{ width: 18, height: 18, color: '#667eea' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                                <input
+                                    className="pdf-search-input"
+                                    placeholder="Search in PDF..."
+                                    value={pdfSearch}
+                                    onChange={(e) => setPdfSearch(e.target.value)}
+                                    onKeyPress={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handlePdfSearch();
+                                        }
+                                    }}
+                                    style={{
+                                        border: 'none',
+                                        background: 'transparent',
+                                        outline: 'none',
+                                        flex: 1,
+                                        fontSize: 14,
+                                        color: '#374151',
+                                        fontWeight: 500,
+                                        '::placeholder': { color: '#9ca3af' }
+                                    }}
+                                />
+                                {pdfSearch && (
+                                    <button
+                                        onClick={() => {
+                                            setPdfSearch('');
+                                            setPdfSearchResults([]);
+                                        }}
+                                        style={{
+                                            background: 'none',
+                                            border: 'none',
+                                            cursor: 'pointer',
+                                            padding: '2px',
+                                            borderRadius: '4px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            cursor: 'pointer',
+                                            fontSize: '12px',
+                                            fontWeight: 600,
+                                            color: '#667eea',
+
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            e.target.style.background = 'rgba(102, 126, 234, 0.2)';
+                                            e.target.style.borderColor = 'rgba(102, 126, 234, 0.3)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            e.target.style.background = 'rgba(102, 126, 234, 0.1)';
+                                            e.target.style.borderColor = 'rgba(102, 126, 234, 0.2)';
+                                        }}
+                                    >
+                                        Search
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Search Results (only show when expanded and there are results) */}
+                        {!sidebarCollapsed && pdfSearchResults.length > 0 && (
+                            <div style={{
+                                marginTop: '12px',
+                                background: 'rgba(255, 255, 255, 0.9)',
+                                borderRadius: '8px',
+                                border: '1px solid rgba(102, 126, 234, 0.1)',
+                                backdropFilter: 'blur(10px)',
+                                maxHeight: '200px',
+                                overflowY: 'auto'
+                            }}>
+                                <div style={{
+                                    padding: '8px 12px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    color: '#667eea',
+                                    borderBottom: '1px solid rgba(102, 126, 234, 0.1)',
+                                    background: 'rgba(102, 126, 234, 0.05)'
+                                }}>
+                                    Search Results ({pdfSearchResults.length})
+                                </div>
+                                {pdfSearchResults.map((result, index) => (
+                                    <div
+                                        key={index}
+                                        style={{
+                                            padding: '10px 12px',
+                                            borderBottom: index < pdfSearchResults.length - 1 ? '1px solid rgba(0,0,0,0.05)' : 'none',
+                                            cursor: 'pointer',
+
+                                        }}
+                                        onMouseEnter={(e) => e.target.style.background = 'rgba(102, 126, 234, 0.05)'}
+                                        onMouseLeave={(e) => e.target.style.background = 'transparent'}
+                                    >
+                                        <div style={{
+                                            fontSize: '11px',
+                                            fontWeight: 600,
+                                            color: '#667eea',
+                                            marginBottom: '4px'
+                                        }}>
+                                            {result.page}
+                                        </div>
+                                        <div style={{
+                                            fontSize: '13px',
+                                            color: '#374151',
+                                            lineHeight: '1.4'
+                                        }}>
+                                            {typeof result.context === 'string' ? result.context.substring(0, 100) + (result.context.length > 100 ? '...' : '') : 'Search result found'}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* File List */}
+                    {!sidebarCollapsed ? (
+                        <div style={{
+                            flex: 1,
+                            overflowY: 'auto',
+                            padding: '0 20px',
+
+                        }}>
+                            {/* Recent Files Header */}
+                            <div style={{
+                                padding: '16px 0 12px 0',
+                                borderBottom: '1px solid rgba(102, 126, 234, 0.1)',
+                                marginBottom: '16px'
+                            }}>
+                                <h3 style={{
+                                    fontSize: 14,
+                                    fontWeight: 700,
+                                    color: '#374151',
+                                    margin: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 8
+                                }}>
+                                    <div style={{
+                                        width: 8,
+                                        height: 8,
+                                        borderRadius: '50%',
+                                        background: 'linear-gradient(135deg, #667eea, #764ba2)'
+                                    }}></div>
+                                    Recent Files
+                                </h3>
+                            </div>
+
+                            {filename ? (
+                                <div className="sidebar-item" style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 16,
+                                    padding: '18px',
+                                    cursor: 'pointer',
+                                    background: 'linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%)',
+                                    borderRadius: 16,
+                                    border: '1px solid rgba(102, 126, 234, 0.2)',
+                                    marginBottom: 12,
+                                    boxShadow: '0 4px 20px rgba(102, 126, 234, 0.15)',
+
+                                    position: 'relative',
+                                    overflow: 'hidden'
+                                }}
+                                    onMouseEnter={(e) => {
+                                        e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.9)';
+                                        e.currentTarget.style.boxShadow = '0 8px 30px rgba(102, 126, 234, 0.25)';
+                                        e.currentTarget.style.background = 'linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.style.backgroundColor = '';
+                                        e.currentTarget.style.boxShadow = '0 4px 20px rgba(102, 126, 234, 0.15)';
+                                        e.currentTarget.style.background = 'linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%)';
+                                    }}
+                                >
+                                    <div style={{
+                                        width: 48,
+                                        height: 56,
+                                        background: 'linear-gradient(135deg, #ff6b6b, #ee5a24)',
+                                        borderRadius: 12,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontSize: 12,
+                                        fontWeight: 700,
+                                        color: '#fff',
+                                        boxShadow: '0 6px 16px rgba(238, 90, 36, 0.4)',
+                                        position: 'relative',
+                                        overflow: 'hidden'
+                                    }}>
+                                        <svg style={{ width: 24, height: 24, zIndex: 2 }} fill="currentColor" viewBox="0 0 24 24">
+                                            <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" />
+                                        </svg>
+                                        <div style={{
+                                            position: 'absolute',
+                                            top: '-50%',
+                                            left: '-50%',
+                                            width: '200%',
+                                            height: '200%',
+                                            background: 'linear-gradient(45deg, transparent, rgba(255, 255, 255, 0.1), transparent)',
+                                            transform: 'rotate(45deg)',
+
+                                        }}></div>
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{
+                                            fontWeight: 700,
+                                            color: '#1f2937',
+                                            fontSize: 15,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap',
+                                            marginBottom: 6,
+                                            letterSpacing: '-0.3px'
+                                        }}>{filename}</div>
+                                        <div style={{
+                                            fontSize: 13,
+                                            color: '#6b7280',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 10,
+                                            fontWeight: 500
+                                        }}>
+                                            <span style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 4
+                                            }}>
+                                                <svg style={{ width: 12, height: 12, color: '#10b981' }} fill="currentColor" viewBox="0 0 24 24">
+                                                    <path d="M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z" />
+                                                </svg>
+                                                PDF Document
+                                            </span>
+                                            <span style={{ color: '#d1d5db' }}>•</span>
+                                            <span>Today</span>
+                                        </div>
+                                    </div>
+                                    <div style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        gap: 4
+                                    }}>
+                                        <div style={{
+                                            width: 8,
+                                            height: 8,
+                                            borderRadius: '50%',
+                                            background: '#10b981',
+                                            boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.3)'
+                                        }}></div>
+                                        <span style={{
+                                            fontSize: 11,
+                                            color: '#10b981',
+                                            fontWeight: 600
+                                        }}>Active</span>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div style={{
+                                    padding: '40px 20px',
+                                    textAlign: 'center',
+                                    color: '#9ca3af'
+                                }}>
+                                    <svg style={{ width: 48, height: 48, color: '#d1d5db', margin: '0 auto 16px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    <p style={{ fontSize: 14, fontWeight: 500, margin: 0 }}>No files uploaded yet</p>
+                                    <p style={{ fontSize: 12, margin: '4px 0 0 0' }}>Upload a PDF to get started</p>
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        /* Collapsed sidebar - show minimal icons */
+                        <div style={{
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            padding: '20px 0',
+                            gap: 16
+                        }}>
+                            {filename && (
+                                <div style={{
+                                    width: 50,
+                                    height: 50,
+                                    background: 'linear-gradient(135deg, #ff6b6b, #ee5a24)',
+                                    borderRadius: 12,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+
+                                    boxShadow: '0 4px 12px rgba(238, 90, 36, 0.4)'
+                                }}
+
+
+                                >
+                                    <svg style={{ width: 24, height: 24, color: '#fff' }} fill="currentColor" viewBox="0 0 24 24">
+                                        <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" />
+                                    </svg>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* New File/Folder Buttons */}
+                    {!sidebarCollapsed && (
+                        <div style={{
+                            padding: '20px',
+                            borderTop: '1px solid rgba(102, 126, 234, 0.1)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 12,
+
+                        }}>
+                            <button
+                                onClick={handleNewFile}
+                                className="modern-button"
+                                style={{
+                                    width: '100%',
+                                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: 14,
+                                    padding: '14px 18px',
+                                    fontWeight: 700,
+                                    fontSize: 14,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 10,
+
+                                    boxShadow: '0 6px 20px rgba(102, 126, 234, 0.4)',
+                                    position: 'relative',
+                                    overflow: 'hidden',
+                                    letterSpacing: '-0.2px'
+                                }}
+                                onMouseEnter={(e) => {
+                                    e.target.style.boxShadow = '0 8px 16px rgba(139, 92, 246, 0.3)';
+                                    e.target.style.boxShadow = '0 8px 25px rgba(102, 126, 234, 0.6)';
+                                }}
+                                onMouseLeave={(e) => {
+                                    e.target.style.boxShadow = '';
+                                    e.target.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.4)';
+                                }}
+                            >
+                                <svg style={{ width: 20, height: 20 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                                </svg>
+                                Upload PDF
+                            </button>
+
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button style={{
+                                    flex: 1,
+                                    background: 'rgba(102, 126, 234, 0.1)',
+                                    color: '#667eea',
+                                    border: '1px solid rgba(102, 126, 234, 0.2)',
+                                    borderRadius: 12,
+                                    padding: '12px 16px',
+                                    fontWeight: 600,
+                                    fontSize: 13,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+
+                                    backdropFilter: 'blur(10px)'
+                                }}
+                                    onMouseEnter={(e) => {
+                                        e.target.style.background = 'rgba(102, 126, 234, 0.15)';
+                                        e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                        e.target.style.borderColor = 'rgba(102, 126, 234, 0.3)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.target.style.background = 'rgba(102, 126, 234, 0.1)';
+                                        e.target.style.backgroundColor = '';
+                                        e.target.style.borderColor = 'rgba(102, 126, 234, 0.2)';
+                                    }}
+                                >
+                                    <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2-2z" />
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 21l4-4 4 4" />
+                                    </svg>
+                                    Folder
+                                </button>
+
+                                <button style={{
+                                    flex: 1,
+                                    background: 'rgba(16, 185, 129, 0.1)',
+                                    color: '#10b981',
+                                    border: '1px solid rgba(16, 185, 129, 0.2)',
+                                    borderRadius: 12,
+                                    padding: '12px 16px',
+                                    fontWeight: 600,
+                                    fontSize: 13,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 6,
+
+                                    backdropFilter: 'blur(10px)'
+                                }}
+                                    onMouseEnter={(e) => {
+                                        e.target.style.background = 'rgba(16, 185, 129, 0.15)';
+                                        e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                        e.target.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.target.style.background = 'rgba(16, 185, 129, 0.1)';
+                                        e.target.style.backgroundColor = '';
+                                        e.target.style.borderColor = 'rgba(16, 185, 129, 0.2)';
+                                    }}
+                                >
+                                    <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                    </svg>
+                                    AI Chat
+                                </button>
+                            </div>
+
+                            {/* Hidden file input for New File button */}
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="application/pdf"
+                                onChange={handleFileSelect}
+                                style={{ display: 'none' }}
+                            />
+                        </div>
+                    )}
+                </div>
+
+                {/* Main Content Split: PDF and Chat side by side */}
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'row', height: '100vh', minWidth: 0, overflow: 'hidden' }}>
+                    {/* PDF Panel */}
+                    <div ref={pdfPanelRef} style={{
+                        flex: '0 1 60%',
+                        minWidth: 0,
+                        maxWidth: '100%',
+                        background: 'rgba(255, 255, 255, 0.95)',
+                        backdropFilter: 'blur(10px)',
+                        margin: '16px 8px 16px 16px',
+                        borderRadius: 20,
+                        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.1)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflow: 'hidden',
+                        boxSizing: 'border-box',
+                        padding: 0,
+                        border: '1px solid rgba(255, 255, 255, 0.2)'
+                    }}>
+                        {/* PDF Header */}
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '20px 24px',
+                            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+                            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                            borderRadius: '20px 20px 0 0'
+                        }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 16, fontWeight: 700, color: '#fff' }}>
+                                <div style={{
+                                    width: 40,
+                                    height: 40,
+                                    background: 'rgba(255, 255, 255, 0.2)',
+                                    borderRadius: 12,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    backdropFilter: 'blur(10px)'
+                                }}>
+                                    <svg style={{ width: 20, height: 20, color: '#fff' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                </div>
+                                {filename || 'No PDF loaded'}
+                            </div>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button
+                                    onClick={() => handleDownload(false)}
+                                    style={{
+                                        padding: '10px 12px',
+                                        background: 'rgba(255, 255, 255, 0.2)',
+                                        border: 'none',
+                                        borderRadius: 10,
+                                        cursor: 'pointer',
+                                        fontSize: 14,
+                                        color: '#fff',
+
+                                        backdropFilter: 'blur(10px)'
+                                    }}
+                                    title="Download PDF"
+                                    onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.3)'}
+                                    onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.2)'}
+                                >
+                                    <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                </button>
+                                <button
+                                    onClick={() => handleDownload(true)}
+                                    style={{
+                                        padding: '10px 12px',
+                                        background: 'rgba(255, 255, 255, 0.2)',
+                                        border: 'none',
+                                        borderRadius: 10,
+                                        cursor: 'pointer',
+                                        fontSize: 14,
+                                        color: '#fff',
+
+                                        backdropFilter: 'blur(10px)'
+                                    }}
+                                    title="Download as DOCX"
+                                    onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.3)'}
+                                    onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.2)'}
+                                >
+                                    <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* PDF Viewer */}
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#f9fafb', position: 'relative', boxSizing: 'border-box', padding: 0, minHeight: 0 }}>
+                            {pdfLoading && (
+                                <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(255,255,255,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20 }}>
+                                    <div style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        border: '3px solid rgba(102, 126, 234, 0.2)',
+                                        borderTop: '3px solid #667eea',
+                                        borderRadius: '50%',
+                                        position: 'relative'
+                                    }}>
+                                        <div style={{
+                                            position: 'absolute',
+                                            top: '50%',
+                                            left: '50%',
+                                            transform: 'translate(-50%, -50%)',
+                                            width: '8px',
+                                            height: '8px',
+                                            backgroundColor: '#667eea',
+                                            borderRadius: '50%'
+                                        }}></div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PDF Document Container (scrollable) */}
+                            <div style={{
+                                flex: 1,
+                                minHeight: 0,
+                                overflow: 'auto',
+                                padding: '10px',
+                                boxSizing: 'border-box',
+                                display: 'flex',
+                                justifyContent: 'center',
+                                alignItems: 'flex-start'
+                            }}>
+                                {pdfUrl ? (
+                                    <Document
+                                        file={pdfUrl}
+                                        onLoadSuccess={onDocumentLoadSuccess}
+                                        onLoadStart={onDocumentLoadStart}
+                                        onLoadError={(error) => {
+                                            console.error('PDF load error:', error);
+                                            console.log('Failed URL:', pdfUrl);
+                                            setPdfLoading(false);
+                                        }}
+                                        loading={<span>Loading PDF...</span>}
+                                        error={<span>Failed to load PDF. Check console for details.</span>}
+                                    >
+                                        {selectedPage && pdfPanelWidth > 0 && (
+                                            <Page
+                                                pageNumber={selectedPage}
+                                                width={pdfPanelWidth * scale}
+                                                rotation={rotation} // NEW: pass rotation
+                                                loading={<span>Loading page...</span>}
+                                                renderTextLayer={false}
+                                                renderAnnotationLayer={false}
+                                            />
+                                        )}
+                                    </Document>
+                                ) : (
+                                    <div style={{ color: '#ef4444', fontSize: 16, fontWeight: 600, textAlign: 'center' }}>
+                                        Failed to load PDF.
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* PDF Controls (always visible at bottom) */}
+                            <div style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '16px 24px',
+                                borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+                                background: 'rgba(255, 255, 255, 0.05)',
+                                flexShrink: 0,
+                                gap: 16,
+                                backdropFilter: 'blur(10px)'
+                            }}>
+                                {/* Left-side tools: Rotate, Print, Actual Size */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                    <button
+                                        onClick={() => setScale(1)}
+                                        style={{
+                                            padding: '8px 16px',
+                                            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: 10,
+                                            cursor: 'pointer',
+                                            fontSize: 12,
+                                            fontWeight: 600,
+
+                                            boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)'
+                                        }}
+
+
+                                    >
+                                        Actual Size
+                                    </button>
+                                    <button
+                                        onClick={() => setRotation(r => (r - 90 + 360) % 360)}
+                                        style={{
+                                            padding: '10px',
+                                            background: 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 10,
+                                            cursor: 'pointer',
+                                            fontSize: 16,
+                                            color: '#667eea',
+
+                                            backdropFilter: 'blur(10px)'
+                                        }}
+                                        title="Rotate Left"
+                                        onMouseEnter={(e) => {
+                                            e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+                                            e.target.style.filter = 'brightness(1.1)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            e.target.style.background = 'rgba(255, 255, 255, 0.1)';
+                                            e.target.style.filter = '';
+                                        }}
+                                    >
+                                        <svg style={{ width: 18, height: 18 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                        </svg>
+                                    </button>
+                                    <button
+                                        onClick={() => setRotation(r => (r + 90) % 360)}
+                                        style={{
+                                            padding: '10px',
+                                            background: 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 10,
+                                            cursor: 'pointer',
+                                            fontSize: 16,
+                                            color: '#667eea',
+
+                                            backdropFilter: 'blur(10px)'
+                                        }}
+                                        title="Rotate Right"
+                                        onMouseEnter={(e) => {
+                                            e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+                                            e.target.style.filter = 'brightness(1.2)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            e.target.style.background = 'rgba(255, 255, 255, 0.1)';
+                                            e.target.style.filter = '';
+                                        }}
+                                    >
+                                        <svg style={{ width: 18, height: 18 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 4v5h-.582m0 0a8.001 8.001 0 00-15.356 2m15.356-2H15M4 20v-5h.581m0 0a8.003 8.003 0 0015.357-2M4.581 15H9" />
+                                        </svg>
+                                    </button>
+                                    <button
+                                        onClick={() => window.print()}
+                                        style={{
+                                            padding: '10px',
+                                            background: 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 10,
+                                            cursor: 'pointer',
+                                            fontSize: 16,
+                                            color: '#667eea',
+
+                                            backdropFilter: 'blur(10px)'
+                                        }}
+                                        title="Print"
+                                        onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.2)'}
+                                        onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.1)'}
+                                    >
+                                        <svg style={{ width: 18, height: 18 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2v2h6v-2z" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                {/* Center: Page Navigation + Jump */}
+                                {numPages && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <button
+                                            onClick={() => setSelectedPage(1)}
+                                            disabled={selectedPage <= 1}
+                                            style={{
+                                                padding: '8px 12px',
+                                                background: selectedPage <= 1 ? 'rgba(243, 244, 246, 0.8)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                color: selectedPage <= 1 ? '#6b7280' : '#fff',
+                                                border: 'none',
+                                                borderRadius: 8,
+                                                cursor: selectedPage <= 1 ? 'not-allowed' : 'pointer',
+                                                fontSize: 12,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+
+                                                boxShadow: selectedPage <= 1 ? 'none' : '0 2px 8px rgba(102, 126, 234, 0.3)'
+                                            }}
+                                            title="First Page"
+                                            onMouseEnter={(e) => {
+                                                if (selectedPage > 1) {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                                }
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                if (selectedPage > 1) {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)';
+                                                }
+                                            }}
+                                        >
+                                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                                            </svg>
+                                        </button>
+                                        <button
+                                            onClick={() => setSelectedPage(Math.max(1, selectedPage - 1))}
+                                            disabled={selectedPage <= 1}
+                                            style={{
+                                                padding: '8px 12px',
+                                                background: selectedPage <= 1 ? 'rgba(243, 244, 246, 0.8)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                color: selectedPage <= 1 ? '#6b7280' : '#fff',
+                                                border: 'none',
+                                                borderRadius: 8,
+                                                cursor: selectedPage <= 1 ? 'not-allowed' : 'pointer',
+                                                fontSize: 12,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 4,
+
+                                                boxShadow: selectedPage <= 1 ? 'none' : '0 2px 8px rgba(102, 126, 234, 0.3)'
+                                            }}
+                                            title="Previous Page"
+                                            onMouseEnter={(e) => {
+                                                if (selectedPage > 1) {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                                }
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                if (selectedPage > 1) {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)';
+                                                }
+                                            }}
+                                        >
+                                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                                            </svg>
+                                            Prev
+                                        </button>
+                                        <span style={{ fontSize: 12, color: '#6b7280', minWidth: '80px', textAlign: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
+                                            <span style={{ fontWeight: 600 }}>Page</span>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={numPages}
+                                                value={selectedPage}
+                                                onChange={e => {
+                                                    let val = parseInt(e.target.value, 10);
+                                                    if (!isNaN(val) && val >= 1 && val <= numPages) setSelectedPage(val);
+                                                }}
+                                                style={{
+                                                    width: 50,
+                                                    fontSize: 12,
+                                                    textAlign: 'center',
+                                                    border: '1px solid rgba(255, 255, 255, 0.3)',
+                                                    borderRadius: 6,
+                                                    padding: '4px 8px',
+                                                    background: 'rgba(255, 255, 255, 0.9)',
+                                                    backdropFilter: 'blur(10px)',
+                                                    color: '#374151',
+                                                    fontWeight: 600,
+                                                    outline: 'none',
+
+                                                }}
+                                                onFocus={(e) => {
+                                                    e.target.style.border = '1px solid #667eea';
+                                                    e.target.style.boxShadow = '0 0 0 3px rgba(102, 126, 234, 0.1)';
+                                                }}
+                                                onBlur={(e) => {
+                                                    e.target.style.border = '1px solid rgba(255, 255, 255, 0.3)';
+                                                    e.target.style.boxShadow = 'none';
+                                                }}
+                                            />
+                                            <span style={{ fontWeight: 600 }}>of {numPages}</span>
+                                        </span>
+                                        <button
+                                            onClick={() => setSelectedPage(Math.min(numPages, selectedPage + 1))}
+                                            disabled={selectedPage >= numPages}
+                                            style={{
+                                                padding: '8px 12px',
+                                                background: selectedPage >= numPages ? 'rgba(243, 244, 246, 0.8)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                color: selectedPage >= numPages ? '#6b7280' : '#fff',
+                                                border: 'none',
+                                                borderRadius: 8,
+                                                cursor: selectedPage >= numPages ? 'not-allowed' : 'pointer',
+                                                fontSize: 12,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 4,
+
+                                                boxShadow: selectedPage >= numPages ? 'none' : '0 2px 8px rgba(102, 126, 234, 0.3)'
+                                            }}
+                                            title="Next Page"
+                                            onMouseEnter={(e) => {
+                                                if (selectedPage < numPages) {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                                }
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                if (selectedPage < numPages) {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)';
+                                                }
+                                            }}
+                                        >
+                                            Next
+                                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                            </svg>
+                                        </button>
+                                        <button
+                                            onClick={() => setSelectedPage(numPages)}
+                                            disabled={selectedPage >= numPages}
+                                            style={{
+                                                padding: '8px 12px',
+                                                background: selectedPage >= numPages ? 'rgba(243, 244, 246, 0.8)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                color: selectedPage >= numPages ? '#6b7280' : '#fff',
+                                                border: 'none',
+                                                borderRadius: 8,
+                                                cursor: selectedPage >= numPages ? 'not-allowed' : 'pointer',
+                                                fontSize: 12,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+
+                                                boxShadow: selectedPage >= numPages ? 'none' : '0 2px 8px rgba(102, 126, 234, 0.3)'
+                                            }}
+                                            title="Last Page"
+                                            onMouseEnter={(e) => {
+                                                if (selectedPage < numPages) {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                                }
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                if (selectedPage < numPages) {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)';
+                                                }
+                                            }}
+                                        >
+                                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                                            </svg>
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* Right-side tools: Zoom, Fit */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <button
+                                        onClick={() => setScale(s => Math.max(0.3, s - 0.1))}
+                                        disabled={scale <= 0.3}
+                                        style={{
+                                            padding: '8px 10px',
+                                            background: scale <= 0.3 ? 'rgba(243, 244, 246, 0.8)' : 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: scale <= 0.3 ? 'not-allowed' : 'pointer',
+                                            fontSize: 16,
+                                            color: scale <= 0.3 ? '#6b7280' : '#667eea',
+
+                                            backdropFilter: 'blur(10px)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center'
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            if (scale > 0.3) e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            if (scale > 0.3) e.target.style.background = 'rgba(255, 255, 255, 0.1)';
+                                        }}
+                                    >
+                                        <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                {/* Right-side tools: Zoom, Fit */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <button
+                                        onClick={() => setScale(s => Math.max(0.3, s - 0.1))}
+                                        disabled={scale <= 0.3}
+                                        style={{
+                                            padding: '8px 10px',
+                                            background: scale <= 0.3 ? 'rgba(243, 244, 246, 0.8)' : 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: scale <= 0.3 ? 'not-allowed' : 'pointer',
+                                            fontSize: 16,
+                                            color: scale <= 0.3 ? '#6b7280' : '#667eea',
+
+                                            backdropFilter: 'blur(10px)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center'
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            if (scale > 0.3) e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            if (scale > 0.3) e.target.style.background = 'rgba(255, 255, 255, 0.1)';
+                                        }}
+                                    >
+                                        <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M20 12H4" />
+                                        </svg>
+                                    </button>
+                                    <span style={{ fontSize: 12, color: '#6b7280', minWidth: '70px', textAlign: 'center', fontWeight: 600 }}>
+                                        {(scale * 100).toFixed(0)}%
+                                    </span>
+                                    <button
+                                        onClick={() => setScale(s => Math.min(3, s + 0.1))}
+                                        disabled={scale >= 3}
+                                        style={{
+                                            padding: '8px 10px',
+                                            background: scale >= 3 ? 'rgba(243, 244, 246, 0.8)' : 'rgba(255, 255, 255, 0.1)',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: scale >= 3 ? 'not-allowed' : 'pointer',
+                                            fontSize: 16,
+                                            color: scale >= 3 ? '#6b7280' : '#667eea',
+
+                                            backdropFilter: 'blur(10px)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center'
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            if (scale < 3) e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            if (scale < 3) e.target.style.background = 'rgba(255, 255, 255, 0.1)';
+                                        }}
+                                    >
+                                        <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                        </svg>
+                                    </button>
+                                    <button
+                                        onClick={() => setScale(1)}
+                                        style={{
+                                            padding: '8px 16px',
+                                            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: 'pointer',
+                                            fontSize: 12,
+                                            marginLeft: 4,
+                                            fontWeight: 600,
+
+                                            boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 4
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.1)';
+                                            e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            e.target.style.backgroundColor = '';
+                                            e.target.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)';
+                                        }}
+                                    >
+                                        <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                                        </svg>
+                                        Fit
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Chat Panel */}
+                    <div style={{
+                        flex: '0 1 40%',
+                        minWidth: 0,
+                        maxWidth: '100%',
+                        background: 'rgba(255, 255, 255, 0.95)',
+                        backdropFilter: 'blur(10px)',
+                        margin: '16px 16px 16px 8px',
+                        borderRadius: 20,
+                        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.1)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflow: 'hidden',
+                        position: 'relative',
+                        border: '1px solid rgba(255, 255, 255, 0.2)'
+                    }}>
+                        {/* Chat Header - Handlers Branded */}
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '24px',
+                            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+                            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                            borderRadius: '20px 20px 0 0'
+                        }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                                <div style={{
+                                    width: 48,
+                                    height: 48,
+                                    borderRadius: 16,
+                                    background: 'rgba(255, 255, 255, 0.2)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: 20,
+                                    fontWeight: 700,
+                                    color: '#fff',
+                                    boxShadow: '0 8px 20px rgba(255, 255, 255, 0.2)',
+                                    backdropFilter: 'blur(10px)'
+                                }}>
+                                    <svg style={{ width: 24, height: 24 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                                    </svg>
+                                </div>
+                                <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 20, margin: 0 }}>Handlers AI</h3>
+                            </div>
+                        </div>
+
+                        {/* Chat History */}
+                        <div style={{ flex: 1, overflowY: 'auto', padding: '16px', background: '#fff' }}>
+                            {chatHistory.length === 0 && filename && (
+                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                                    <div style={{ width: 32, height: 32, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 14, fontWeight: 700, flexShrink: 0, boxShadow: '0 2px 8px rgba(26, 35, 126, 0.3)' }}>
+                                        H
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                        <div style={{ fontSize: 14, color: '#111827', marginBottom: 8, fontWeight: 600 }}>
+                                            Your PDF is loaded and ready. You can view it on the left and ask questions about it here.
+                                        </div>
+
+                                        <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
+                                            <button
+                                                onClick={handleSummary}
+                                                style={{
+                                                    padding: '10px 16px',
+                                                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                    border: 'none',
+                                                    borderRadius: 12,
+                                                    fontSize: 13,
+                                                    color: '#fff',
+                                                    cursor: 'pointer',
+
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: 8,
+                                                    fontWeight: 600,
+                                                    boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.05)';
+                                                    e.target.style.boxShadow = '0 6px 18px rgba(102, 126, 234, 0.4)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.3)';
+                                                }}
+                                            >
+                                                <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                </svg>
+                                                Summary
+                                            </button>
+                                            <button
+                                                onClick={handleRedFlags}
+                                                style={{
+                                                    padding: '10px 16px',
+                                                    background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                                                    border: 'none',
+                                                    borderRadius: 12,
+                                                    fontSize: 13,
+                                                    color: '#fff',
+                                                    cursor: 'pointer',
+
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: 8,
+                                                }}
+                                            >
+                                                <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                Key Notes
+                                            </button>
+                                            <button
+                                                onClick={handleComplianceCheck}
+                                                style={{
+                                                    padding: '10px 16px',
+                                                    background: 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+                                                    border: 'none',
+                                                    borderRadius: 12,
+                                                    fontSize: 13,
+                                                    color: '#fff',
+                                                    cursor: 'pointer',
+
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: 8,
+                                                    fontWeight: 600,
+                                                    boxShadow: '0 4px 12px rgba(139, 92, 246, 0.3)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.05)';
+                                                    e.target.style.boxShadow = '0 6px 18px rgba(139, 92, 246, 0.4)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(139, 92, 246, 0.3)';
+                                                }}
+                                            >
+                                                <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+                                                </svg>
+                                                Legal Check
+                                            </button>
+                                            <button
+                                                onClick={handleExtractTables}
+                                                style={{
+                                                    padding: '10px 16px',
+                                                    background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                                                    border: 'none',
+                                                    borderRadius: 12,
+                                                    fontSize: 13,
+                                                    color: '#fff',
+                                                    cursor: 'pointer',
+
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: 8,
+                                                    fontWeight: 600,
+                                                    boxShadow: '0 4px 12px rgba(245, 158, 11, 0.3)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.05)';
+                                                    e.target.style.boxShadow = '0 6px 18px rgba(245, 158, 11, 0.4)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(245, 158, 11, 0.3)';
+                                                }}
+                                            >
+                                                <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                                </svg>
+                                                Find Tables
+                                            </button>
+                                            <button
+                                                onClick={fetchPdfMetadata}
+                                                style={{
+                                                    padding: '10px 16px',
+                                                    background: 'linear-gradient(135deg, #6b7280 0%, #4b5563 100%)',
+                                                    border: 'none',
+                                                    borderRadius: 12,
+                                                    fontSize: 13,
+                                                    color: '#fff',
+                                                    cursor: 'pointer',
+
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: 8,
+                                                    fontWeight: 600,
+                                                    boxShadow: '0 4px 12px rgba(107, 114, 128, 0.3)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.05)';
+                                                    e.target.style.boxShadow = '0 6px 18px rgba(107, 114, 128, 0.4)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.target.style.backgroundColor = '';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(107, 114, 128, 0.3)';
+                                                }}
+                                            >
+                                                <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                Metadata
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {chatHistory.length === 0 && !filename && (
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', flexDirection: 'column', gap: 16 }}>
+                                    <div style={{ fontSize: 16, color: '#6b7280', textAlign: 'center' }}>
+                                        Welcome to Handlers AI
+                                    </div>
+                                    <div style={{ fontSize: 14, color: '#9ca3af', textAlign: 'center' }}>
+                                        Upload a PDF document to get started with AI-powered analysis
+                                    </div>
+                                </div>
+                            )}
+
+                            {chatHistory.map((msg, idx) => (
+                                <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                                    <div style={{
+                                        width: 32,
+                                        height: 32,
+                                        background: msg.question ? '#e5e7eb' : 'linear-gradient(135deg, #1a237e, #3f51b5)',
+                                        borderRadius: msg.question ? '50%' : 8,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        color: msg.question ? '#374151' : '#ffd700',
+                                        fontSize: 14,
+                                        fontWeight: msg.question ? 600 : 700,
+                                        flexShrink: 0,
+                                        boxShadow: msg.question ? 'none' : '0 2px 8px rgba(26, 35, 126, 0.3)'
+                                    }}>
+                                        {msg.question ? 'U' : 'H'}
+                                    </div>
+                                    <div style={{ flex: 1, fontSize: 14, color: '#111827', lineHeight: 1.5 }}>
+                                        {streamingIdx === idx ? (
+                                            typeof streamingAnswer === 'string' && streamingAnswer
+                                                ? streamingAnswer
+                                                : (
+                                                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                    </span>
+                                                )
+                                        ) : (
+                                            typeof (msg.question || msg.answer) === 'string'
+                                                ? (msg.question || msg.answer)
+                                                : typeof (msg.question || msg.answer) === 'object'
+                                                    ? JSON.stringify(msg.question || msg.answer)
+                                                    : String(msg.question || msg.answer)
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+
+                            {/* AI Analysis Results Display */}
+                            {summary && (
+                                <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                        <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                        {chatHistory.map((msg, idx) => (
+                                            <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                                                <div style={{
+                                                    width: 32,
+                                                    height: 32,
+                                                    background: msg.question ? '#e5e7eb' : 'linear-gradient(135deg, #1a237e, #3f51b5)',
+                                                    borderRadius: msg.question ? '50%' : 8,
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    color: msg.question ? '#374151' : '#ffd700',
+                                                    fontSize: 14,
+                                                    fontWeight: msg.question ? 600 : 700,
+                                                    flexShrink: 0,
+                                                    boxShadow: msg.question ? 'none' : '0 2px 8px rgba(26, 35, 126, 0.3)'
+                                                }}>
+                                                    {msg.question ? 'U' : 'H'}
+                                                </div>
+                                                <div style={{ flex: 1, fontSize: 14, color: '#111827', lineHeight: 1.5 }}>
+                                                    {streamingIdx === idx ? (
+                                                        typeof streamingAnswer === 'string' && streamingAnswer
+                                                            ? streamingAnswer
+                                                            : (
+                                                                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                                    <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                                    <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                                    <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#8b5cf6' }}></span>
+                                                                </span>
+                                                            )
+                                                    ) : (
+                                                        typeof (msg.question || msg.answer) === 'string'
+                                                            ? (msg.question || msg.answer)
+                                                            : typeof (msg.question || msg.answer) === 'object'
+                                                                ? JSON.stringify(msg.question || msg.answer)
+                                                                : String(msg.question || msg.answer)
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
+
+                                        {/* AI Analysis Results Display */}
+                                        {summary && (
+                                            <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#0c4a6e' }}>📋 Document Summary</div>
+                                                </div>
+                                                <div style={{ fontSize: 13, color: '#0369a1', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                                                    {typeof summary === 'string' ? summary : (summary ? JSON.stringify(summary) : 'Error displaying summary')}
+                                                </div>
+                                                <button onClick={() => setSummary('')} style={{ marginTop: 8, padding: '4px 8px', background: '#0284c7', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+
+                                        {redFlags && (
+                                            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#dc2626' }}>🚩 Risk Analysis</div>
+                                                </div>
+                                                <div style={{ fontSize: 13, color: '#991b1b', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                                                    {typeof redFlags === 'string' ? redFlags : (redFlags ? JSON.stringify(redFlags) : 'Error displaying risk analysis')}
+                                                </div>
+                                                <button onClick={() => setRedFlags('')} style={{ marginTop: 8, padding: '4px 8px', background: '#dc2626', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+
+                                        {notes && (
+                                            <div style={{ background: '#f7fee7', border: '1px solid #d9f99d', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#365314' }}>📝 Key Notes & Points</div>
+                                                </div>
+                                                <div style={{ fontSize: 13, color: '#4d7c0f', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                                                    {typeof notes === 'string' ? notes : (notes ? JSON.stringify(notes) : 'Error displaying notes')}
+                                                </div>
+                                                <button onClick={() => setNotes('')} style={{ marginTop: 8, padding: '4px 8px', background: '#65a30d', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+
+                                        {complianceReport && (
+                                            <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#7c3aed' }}>⚖️ Legal & Compliance Analysis</div>
+                                                </div>
+                                                <div style={{ fontSize: 13, color: '#6b46c1', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                                                    {typeof complianceReport === 'string' ? complianceReport : (complianceReport ? JSON.stringify(complianceReport) : 'Error displaying compliance report')}
+                                                </div>
+                                                <button onClick={() => setComplianceReport('')} style={{ marginTop: 8, padding: '4px 8px', background: '#7c3aed', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+
+                                        {extractedTables.length > 0 && (
+                                            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#166534' }}>📊 Table Analysis</div>
+                                                </div>
+                                                {extractedTables.map((table, idx) => (
+                                                    <div key={idx} style={{ marginBottom: 8 }}>
+                                                        <div style={{ fontSize: 12, fontWeight: 600, color: '#166534', marginBottom: 4 }}>Page: {table.page}</div>
+                                                        <div style={{ fontSize: 13, color: '#15803d', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                                                            {typeof table.data === 'string' ? table.data : (table.data ? JSON.stringify(table.data) : 'Error displaying table data')}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                                <button onClick={() => setExtractedTables([])} style={{ marginTop: 8, padding: '4px 8px', background: '#16a34a', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+
+                                        {showMetadata && pdfMetadata && (
+                                            <div style={{ background: '#fafafa', border: '1px solid #e5e7eb', borderRadius: 8, padding: 16, margin: '16px 0' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                                                    <div style={{ width: 24, height: 24, background: 'linear-gradient(135deg, #1a237e, #3f51b5)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffd700', fontSize: 12, fontWeight: 700 }}>H</div>
+                                                    <div style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>📋 Document Metadata</div>
+                                                </div>
+                                                <div style={{ fontSize: 13, color: '#4b5563', lineHeight: 1.6 }}>
+                                                    <div><strong>Title:</strong> {pdfMetadata.title}</div>
+                                                    <div><strong>Author:</strong> {pdfMetadata.author}</div>
+                                                    <div><strong>Pages:</strong> {pdfMetadata.pages}</div>
+                                                    <div><strong>Created:</strong> {pdfMetadata.created}</div>
+                                                    {pdfMetadata.aiAnalysis && (
+                                                        <div style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>
+                                                            <strong>AI Analysis:</strong><br />
+                                                            {typeof pdfMetadata.aiAnalysis === 'string' ? pdfMetadata.aiAnalysis : (pdfMetadata.aiAnalysis ? JSON.stringify(pdfMetadata.aiAnalysis) : 'Error displaying AI analysis')}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <button onClick={() => setShowMetadata(false)} style={{ marginTop: 8, padding: '4px 8px', background: '#6b7280', color: 'white', border: 'none', borderRadius: 4, fontSize: 11, cursor: 'pointer' }}>Close</button>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Chat Input */}
+                                    <div style={{
+                                        padding: '24px',
+                                        borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+                                        background: 'rgba(255, 255, 255, 0.05)',
+                                        backdropFilter: 'blur(10px)'
+                                    }}>
+                                        <div style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 16,
+                                            background: 'rgba(255, 255, 255, 0.9)',
+                                            borderRadius: 20,
+                                            padding: '12px 20px',
+                                            border: '1px solid rgba(255, 255, 255, 0.3)',
+                                            boxShadow: '0 8px 25px rgba(0, 0, 0, 0.1)',
+                                            backdropFilter: 'blur(10px)'
+                                        }}>
+                                            <svg style={{ width: 20, height: 20, color: '#667eea' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                                            </svg>
+                                            <input
+                                                ref={inputRef}
+                                                type="text"
+                                                value={question}
+                                                onChange={e => setQuestion(e.target.value)}
+                                                onKeyPress={handleKeyPress}
+                                                placeholder={isLoading ? 'Processing...' : 'Ask me anything...'}
+                                                disabled={isLoading}
+                                                style={{
+                                                    flex: 1,
+                                                    border: 'none',
+                                                    outline: 'none',
+                                                    fontSize: 15,
+                                                    color: '#1f2937',
+                                                    background: 'transparent',
+                                                    fontWeight: 500
+                                                }}
+                                            />
+                                            <button
+                                                ref={sendButtonRef}
+                                                onClick={handleAsk}
+                                                disabled={isLoading || !question.trim()}
+                                                style={{
+                                                    width: 40,
+                                                    height: 40,
+                                                    borderRadius: 12,
+                                                    background: isLoading || !question.trim() ?
+                                                        'linear-gradient(135deg, #e5e7eb 0%, #d1d5db 100%)' :
+                                                        'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                                    border: 'none',
+                                                    cursor: isLoading || !question.trim() ? 'not-allowed' : 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    boxShadow: isLoading || !question.trim() ? 'none' : '0 4px 15px rgba(102, 126, 234, 0.4)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    if (!isLoading && question.trim()) {
+                                                        e.target.style.backgroundColor = 'rgba(99, 102, 241, 0.05)';
+                                                        e.target.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.6)';
+                                                    }
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    if (!isLoading && question.trim()) {
+                                                        e.target.style.backgroundColor = '';
+                                                        e.target.style.boxShadow = '0 4px 15px rgba(102, 126, 234, 0.4)';
+                                                    }
+                                                }}
+                                            >
+                                                {isLoading ? (
+                                                    <div style={{
+                                                        width: 18,
+                                                        height: 18,
+                                                        border: '2px solid rgba(255, 255, 255, 0.3)',
+                                                        borderTop: '2px solid #fff',
+                                                        borderRadius: '50%',
+                                                        animation: 'spin 1s linear infinite'
+                                                    }}></div>
+                                                ) : (
+                                                    <svg style={{ width: 18, height: 18, color: '#fff' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                                                    </svg>
+                                                )}
+                                            </button>
+                                        </div>
+                                        <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.7)', marginTop: 12, textAlign: 'center', fontWeight: 500 }}>
+                                            Press Enter to send • Shift + Enter for new line
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            {/* Edit confirmation modal/dialog */}
+            {pendingEdit && (
+                <div className="edit-modal-blocker">
+                    <div className="edit-modal-content">
+                        <h4>AI-Suggested PDF Edit</h4>
+                        <p>Instruction: <strong>{pendingEdit.instruction && typeof pendingEdit.instruction === 'string' ? pendingEdit.instruction : 'AI suggested edit'}</strong></p>
+                        <p>Do you want to apply this change to the PDF?</p>
+                        <button onClick={handleConfirmEdit} disabled={editStatus === 'pending'}>Apply Edit</button>
+                        <button onClick={handleCancelEdit} disabled={editStatus === 'pending'}>Cancel</button>
+                        {editStatus === 'pending' && <span>Editing PDF...</span>}
+                        {editStatus === 'success' && <span style={{ color: 'green' }}>Edit applied!</span>}
+                        {editStatus === 'error' && <span style={{ color: 'red' }}>Edit failed.</span>}
+                    </div>
+                </div>
+            )}
+
+            {/* Modern Toast Notification */}
+            {toast.show && (
+                <div style={{
+                    position: 'fixed',
+                    top: '24px',
+                    right: '24px',
+                    zIndex: 1000,
+                    background: toast.type === 'error' ?
+                        'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)' :
+                        toast.type === 'success' ?
+                            'linear-gradient(135deg, #10b981 0%, #059669 100%)' :
+                            'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                    color: '#fff',
+                    padding: '16px 24px',
+                    borderRadius: '16px',
+                    boxShadow: '0 10px 25px rgba(0, 0, 0, 0.2)',
+                    backdropFilter: 'blur(10px)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    maxWidth: '400px',
+                    fontSize: '14px',
+                    fontWeight: '600'
+                }}>
+                    {toast.type === 'error' && (
+                        <svg style={{ width: 20, height: 20 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                    )}
+                    {toast.type === 'success' && (
+                        <svg style={{ width: 20, height: 20 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    )}
+                    {toast.type === 'info' && (
+                        <svg style={{ width: 20, height: 20 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    )}
+                    <span>{typeof toast.message === 'string' ? toast.message : (toast.message ? JSON.stringify(toast.message) : 'Error')}</span>
+                    <button
+                        onClick={() => setToast({ show: false, message: '', type: '' })}
+                        style={{
+                            background: 'rgba(255, 255, 255, 0.2)',
+                            border: 'none',
+                            borderRadius: '8px',
+                            color: '#fff',
+                            cursor: 'pointer',
+                            padding: '4px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+
+                        }}
+                        onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.3)'}
+                        onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.2)'}
+                    >
+                        <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+            )}
+        </>
+        </div>
+    );
+}
+export default ChatUI;
