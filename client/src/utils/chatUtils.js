@@ -93,8 +93,32 @@ export const handleKeyPress = (e, handleAskFn) => {
 };
 
 export const handleDownload = async (filename, asDocx) => {
-    const url = `http://localhost:8000/pdf/download?filename=${encodeURIComponent(filename)}&as_docx=${asDocx}`;
-    window.open(url, '_blank');
+    console.log('handleDownload called:', { filename, asDocx });
+
+    if (!filename) {
+        console.error('No filename provided to handleDownload');
+        alert('No file available for download');
+        return;
+    }
+
+    try {
+        const url = `http://localhost:8000/pdf/download?filename=${encodeURIComponent(filename)}&as_docx=${asDocx}`;
+        console.log('Opening download URL:', url);
+
+        // Try using a different approach for downloading
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.target = '_blank';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        console.log('Download initiated successfully');
+    } catch (error) {
+        console.error('Error in handleDownload:', error);
+        alert('Failed to download file: ' + error.message);
+    }
 };
 
 export const handleSummary = async (filename, setSummary) => {

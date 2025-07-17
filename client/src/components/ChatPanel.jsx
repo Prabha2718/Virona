@@ -101,49 +101,18 @@ const ChatPanel = ({
                 
                 /* Chat Panel Base Styles */
                 .chat-panel {
-                    flex: 0 1 42%;
-                    min-width: 320px;
-                    max-width: 100%;
                     width: 100%;
+                    height: 100%;
                     display: flex;
                     flex-direction: column;
-                    height: 100%;
-                    background: rgba(255, 255, 255, 0.98);
-                    border-radius: 16px;
+                    background: transparent;
+                    border-radius: 0;
                     overflow: hidden;
-                    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-                    border: 1px solid rgba(255, 255, 255, 0.2);
-                    backdrop-filter: blur(20px);
+                    box-shadow: none;
+                    border: none;
+                    backdrop-filter: none;
                     box-sizing: border-box;
                     position: relative;
-                    flex-shrink: 1;
-                    min-width: 280px;
-                }
-                
-                /* Responsive Breakpoints */
-                @media (max-width: 1024px) {
-                    .chat-panel {
-                        flex: 0 1 45%;
-                        min-width: 300px;
-                    }
-                }
-                
-                @media (max-width: 768px) {
-                    .chat-panel {
-                        flex: 1 1 100% !important;
-                        min-width: 100% !important;
-                        border-radius: 12px !important;
-                        margin: 8px !important;
-                        max-width: calc(100% - 16px) !important;
-                    }
-                }
-                
-                @media (max-width: 480px) {
-                    .chat-panel {
-                        margin: 4px !important;
-                        border-radius: 8px !important;
-                        max-width: calc(100% - 8px) !important;
-                    }
                 }
                 
                 /* Remove ALL Scrollbars */
@@ -189,6 +158,9 @@ const ChatPanel = ({
                     width: 100%;
                     box-sizing: border-box;
                     overflow: hidden;
+                    order: 3; /* Ensure it's always at the bottom */
+                    position: relative;
+                    z-index: 10;
                 }
                 
                 @media (max-width: 480px) {
@@ -298,74 +270,161 @@ const ChatPanel = ({
                         padding: 3px 6px !important;
                     }
                 }
+                
+                .chat-header-title {
+                    color: #fff;
+                    font-weight: 700;
+                    font-size: 18px;
+                    margin: 0;
+                }
+                @media (max-width: 480px) {
+                    .chat-header-title {
+                        font-size: 16px;
+                    }
+                }
             `}</style>
             <div className="chat-panel" style={{
-                flex: '0 1 42%',
-                minWidth: '320px',
-                maxWidth: '100%',
-                width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
                 height: '100%',
-                background: 'rgba(255, 255, 255, 0.98)',
-                borderRadius: '16px',
+                minHeight: 0,
+                background: '#ffffff',
+                borderRadius: '0',
                 overflow: 'hidden',
-                boxShadow: '0 20px 40px rgba(0, 0, 0, 0.1)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                backdropFilter: 'blur(20px)',
-                boxSizing: 'border-box'
+                boxShadow: 'none',
+                border: 'none',
+                backdropFilter: 'none',
+                boxSizing: 'border-box',
+                position: 'relative'
             }}>
                 {/* Chat Header */}
                 <div className="chat-header" style={{
-                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                    padding: '12px 16px',
+                    background: '#ffffff',
+                    padding: '20px 24px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    borderBottom: 'none',
-                    flexShrink: 0
+                    borderBottom: '1px solid #e5e7eb',
+                    flexShrink: 0,
+                    order: 1,
+                    position: 'relative',
+                    zIndex: 10
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <div style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 12,
-                            background: 'rgba(255, 255, 255, 0.2)',
+                            width: 36,
+                            height: 36,
+                            borderRadius: 8,
+                            background: '#3b82f6',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: 18,
+                            fontSize: 16,
                             fontWeight: 700,
-                            color: '#fff',
-                            boxShadow: '0 6px 16px rgba(255, 255, 255, 0.2)',
-                            backdropFilter: 'blur(10px)'
+                            color: '#ffffff',
+                            flexShrink: 0
                         }}>
-                            <svg style={{ width: 20, height: 20 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                            <svg style={{ width: 18, height: 18 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                             </svg>
                         </div>
-                        <h3 style={{
-                            color: '#fff',
-                            fontWeight: 700,
-                            fontSize: 18,
-                            margin: 0,
-                            '@media (max-width: 480px)': {
-                                fontSize: 16
-                            }
-                        }}>Handlers AI</h3>
+                        <div>
+                            <h3 style={{
+                                color: '#111827',
+                                fontWeight: 600,
+                                fontSize: 18,
+                                margin: 0,
+                                lineHeight: '1.2'
+                            }}>
+                                AI Assistant
+                            </h3>
+                            <p style={{
+                                color: '#6b7280',
+                                fontSize: 14,
+                                margin: 0,
+                                lineHeight: '1.3'
+                            }}>
+                                Ask questions about your document
+                            </p>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <button
+                            onClick={handleClearChat}
+                            style={{
+                                padding: '8px 12px',
+                                background: 'transparent',
+                                border: '1px solid #d1d5db',
+                                borderRadius: 6,
+                                fontSize: 13,
+                                color: '#6b7280',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontWeight: 500,
+                                transition: 'all 0.2s ease'
+                            }}
+                            onMouseEnter={(e) => {
+                                e.target.style.borderColor = '#9ca3af';
+                                e.target.style.color = '#374151';
+                            }}
+                            onMouseLeave={(e) => {
+                                e.target.style.borderColor = '#d1d5db';
+                                e.target.style.color = '#6b7280';
+                            }}
+                        >
+                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            Clear
+                        </button>
+                        <button
+                            onClick={handleExportChat}
+                            style={{
+                                padding: '8px 12px',
+                                background: 'transparent',
+                                border: '1px solid #d1d5db',
+                                borderRadius: 6,
+                                fontSize: 13,
+                                color: '#6b7280',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontWeight: 500,
+                                transition: 'all 0.2s ease'
+                            }}
+                            onMouseEnter={(e) => {
+                                e.target.style.borderColor = '#9ca3af';
+                                e.target.style.color = '#374151';
+                            }}
+                            onMouseLeave={(e) => {
+                                e.target.style.borderColor = '#d1d5db';
+                                e.target.style.color = '#6b7280';
+                            }}
+                        >
+                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            Export
+                        </button>
                     </div>
                 </div>
 
                 {/* Chat History */}
                 <div className="chat-history" style={{
-                    flex: 1,
-                    padding: '16px',
-                    overflow: 'hidden',
+                    flex: '1 1 0',
                     minHeight: 0,
+                    padding: '20px 24px',
+                    overflow: 'hidden',
                     display: 'flex',
                     flexDirection: 'column',
                     scrollbarWidth: 'none',
-                    msOverflowStyle: 'none'
+                    msOverflowStyle: 'none',
+                    order: 2,
+                    position: 'relative',
+                    background: '#ffffff'
                 }}>
                     <div className="chat-scroll-container" style={{
                         flex: 1,
@@ -376,47 +435,60 @@ const ChatPanel = ({
                         msOverflowStyle: 'none'
                     }}>
                         {chatHistory.length === 0 && filename && (
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 24 }}>
                                 <div style={{
                                     width: 32,
                                     height: 32,
-                                    background: 'linear-gradient(135deg, #1a237e, #3f51b5)',
-                                    borderRadius: 8,
+                                    background: '#3b82f6',
+                                    borderRadius: 6,
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    color: '#ffd700',
+                                    color: '#ffffff',
                                     fontSize: 14,
-                                    fontWeight: 700,
-                                    flexShrink: 0,
-                                    boxShadow: '0 2px 8px rgba(26, 35, 126, 0.3)'
+                                    fontWeight: 600,
+                                    flexShrink: 0
                                 }}>
-                                    H
+                                    AI
                                 </div>
                                 <div style={{ flex: 1 }}>
-                                    <div style={{ fontSize: 14, color: '#111827', marginBottom: 8, fontWeight: 600 }}>
-                                        Your PDF is loaded and ready. You can view it on the left and ask questions about it here.
+                                    <div style={{ fontSize: 15, color: '#111827', marginBottom: 12, fontWeight: 500, lineHeight: '1.4' }}>
+                                        Your document is ready for analysis. Choose an option below or ask any question about the content.
                                     </div>
 
-                                    <div style={{ display: 'flex', gap: 6, marginTop: 16, flexWrap: 'wrap' }}>
+                                    <div style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                                        gap: 12,
+                                        marginTop: 16
+                                    }}>
                                         <button
                                             onClick={handleSummary}
                                             style={{
-                                                padding: '8px 12px',
-                                                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                                                border: 'none',
-                                                borderRadius: 10,
-                                                fontSize: 12,
-                                                color: '#fff',
+                                                padding: '12px 16px',
+                                                background: '#ffffff',
+                                                border: '1px solid #e5e7eb',
+                                                borderRadius: 8,
+                                                fontSize: 13,
+                                                color: '#374151',
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
-                                                gap: 6,
-                                                fontWeight: 600,
-                                                boxShadow: '0 3px 10px rgba(102, 126, 234, 0.3)',
-                                                flex: '1 1 auto',
-                                                minWidth: '100px',
-                                                justifyContent: 'center'
+                                                gap: 8,
+                                                fontWeight: 500,
+                                                transition: 'all 0.2s ease',
+                                                justifyContent: 'center',
+                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.borderColor = '#3b82f6';
+                                                e.target.style.color = '#3b82f6';
+                                                e.target.style.boxShadow = '0 4px 12px rgba(59, 130, 246, 0.15)';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.borderColor = '#e5e7eb';
+                                                e.target.style.color = '#374151';
+                                                e.target.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.05)';
                                             }}
                                         >
                                             <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -427,16 +499,30 @@ const ChatPanel = ({
                                         <button
                                             onClick={handleRedFlags}
                                             style={{
-                                                padding: '10px 16px',
-                                                background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-                                                border: 'none',
-                                                borderRadius: 12,
+                                                padding: '12px 16px',
+                                                background: '#ffffff',
+                                                border: '1px solid #e5e7eb',
+                                                borderRadius: 8,
                                                 fontSize: 13,
-                                                color: '#fff',
+                                                color: '#374151',
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: 8,
+                                                fontWeight: 500,
+                                                transition: 'all 0.2s ease',
+                                                justifyContent: 'center',
+                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.borderColor = '#ef4444';
+                                                e.target.style.color = '#ef4444';
+                                                e.target.style.boxShadow = '0 4px 12px rgba(239, 68, 68, 0.15)';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.borderColor = '#e5e7eb';
+                                                e.target.style.color = '#374151';
+                                                e.target.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.05)';
                                             }}
                                         >
                                             <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -447,18 +533,30 @@ const ChatPanel = ({
                                         <button
                                             onClick={handleComplianceCheck}
                                             style={{
-                                                padding: '10px 16px',
-                                                background: 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
-                                                border: 'none',
-                                                borderRadius: 12,
+                                                padding: '12px 16px',
+                                                background: '#ffffff',
+                                                border: '1px solid #e5e7eb',
+                                                borderRadius: 8,
                                                 fontSize: 13,
-                                                color: '#fff',
+                                                color: '#374151',
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: 8,
-                                                fontWeight: 600,
-                                                boxShadow: '0 4px 12px rgba(139, 92, 246, 0.3)'
+                                                fontWeight: 500,
+                                                transition: 'all 0.2s ease',
+                                                justifyContent: 'center',
+                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.borderColor = '#8b5cf6';
+                                                e.target.style.color = '#8b5cf6';
+                                                e.target.style.boxShadow = '0 4px 12px rgba(139, 92, 246, 0.15)';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.borderColor = '#e5e7eb';
+                                                e.target.style.color = '#374151';
+                                                e.target.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.05)';
                                             }}
                                         >
                                             <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -469,18 +567,30 @@ const ChatPanel = ({
                                         <button
                                             onClick={handleExtractTables}
                                             style={{
-                                                padding: '10px 16px',
-                                                background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-                                                border: 'none',
-                                                borderRadius: 12,
+                                                padding: '12px 16px',
+                                                background: '#ffffff',
+                                                border: '1px solid #e5e7eb',
+                                                borderRadius: 8,
                                                 fontSize: 13,
-                                                color: '#fff',
+                                                color: '#374151',
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: 8,
-                                                fontWeight: 600,
-                                                boxShadow: '0 4px 12px rgba(245, 158, 11, 0.3)'
+                                                fontWeight: 500,
+                                                transition: 'all 0.2s ease',
+                                                justifyContent: 'center',
+                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.borderColor = '#f59e0b';
+                                                e.target.style.color = '#f59e0b';
+                                                e.target.style.boxShadow = '0 4px 12px rgba(245, 158, 11, 0.15)';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.borderColor = '#e5e7eb';
+                                                e.target.style.color = '#374151';
+                                                e.target.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.05)';
                                             }}
                                         >
                                             <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -491,18 +601,30 @@ const ChatPanel = ({
                                         <button
                                             onClick={fetchPdfMetadata}
                                             style={{
-                                                padding: '10px 16px',
-                                                background: 'linear-gradient(135deg, #6b7280 0%, #4b5563 100%)',
-                                                border: 'none',
-                                                borderRadius: 12,
+                                                padding: '12px 16px',
+                                                background: '#ffffff',
+                                                border: '1px solid #e5e7eb',
+                                                borderRadius: 8,
                                                 fontSize: 13,
-                                                color: '#fff',
+                                                color: '#374151',
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: 8,
-                                                fontWeight: 600,
-                                                boxShadow: '0 4px 12px rgba(107, 114, 128, 0.3)'
+                                                fontWeight: 500,
+                                                transition: 'all 0.2s ease',
+                                                justifyContent: 'center',
+                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.borderColor = '#6b7280';
+                                                e.target.style.color = '#6b7280';
+                                                e.target.style.boxShadow = '0 4px 12px rgba(107, 114, 128, 0.15)';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.borderColor = '#e5e7eb';
+                                                e.target.style.color = '#374151';
+                                                e.target.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.05)';
                                             }}
                                         >
                                             <svg style={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -661,73 +783,30 @@ const ChatPanel = ({
                     </div>
                 </div>
 
-                {/* Chat Input */}
-                <div className="chat-input-container">
-                    {/* Chat Management Buttons */}
-                    <div className="chat-action-buttons" style={{
-                        marginBottom: 12,
-                        justifyContent: 'center'
-                    }}>
-                        <button
-                            onClick={() => handleClearChat && handleClearChat()}
-                            style={{
-                                padding: '8px 12px',
-                                background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-                                border: 'none',
-                                borderRadius: 8,
-                                fontSize: 12,
-                                color: '#fff',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                fontWeight: 500,
-                                boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)'
-                            }}
-                            title="Clear chat history"
-                            disabled={!chatHistory || chatHistory.length === 0}
-                        >
-                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                            Clear
-                        </button>
-                        <button
-                            onClick={() => handleExportChat && handleExportChat()}
-                            style={{
-                                padding: '8px 12px',
-                                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                                border: 'none',
-                                borderRadius: 8,
-                                fontSize: 12,
-                                color: '#fff',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                fontWeight: 500,
-                                boxShadow: '0 2px 8px rgba(16, 185, 129, 0.3)'
-                            }}
-                            title="Export chat history"
-                            disabled={!chatHistory || chatHistory.length === 0}
-                        >
-                            <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            Export
-                        </button>
-                    </div>
-
+                {/* Chat Input Container */}
+                <div className="chat-input-container" style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 16,
+                    padding: '20px 24px',
+                    background: '#ffffff',
+                    borderTop: '1px solid #e5e7eb',
+                    flexShrink: 0,
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
+                    order: 3,
+                    position: 'relative',
+                    zIndex: 10
+                }}>
                     <div style={{
                         display: 'flex',
                         alignItems: 'center',
                         gap: 12,
-                        background: 'rgba(255, 255, 255, 0.98)',
-                        border: '2px solid rgba(102, 126, 234, 0.2)',
-                        borderRadius: '18px',
-                        padding: '14px 18px',
-                        backdropFilter: 'blur(20px)',
-                        boxShadow: '0 8px 25px rgba(102, 126, 234, 0.12)',
+                        background: '#f9fafb',
+                        border: '1px solid #e5e7eb',
+                        borderRadius: '12px',
+                        padding: '12px 16px',
                         transition: 'all 0.2s ease',
                         flex: 1,
                         minWidth: 0,
@@ -735,7 +814,7 @@ const ChatPanel = ({
                         boxSizing: 'border-box',
                         overflow: 'hidden'
                     }}>
-                        <svg style={{ width: 18, height: 18, color: '#667eea', flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg style={{ width: 18, height: 18, color: '#9ca3af', flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                         </svg>
                         <input
@@ -744,44 +823,77 @@ const ChatPanel = ({
                             value={question}
                             onChange={e => setQuestion(e.target.value)}
                             onKeyPress={handleKeyPress}
-                            placeholder={isLoading ? 'Processing...' : 'Ask me anything...'}
+                            placeholder={isLoading ? 'Processing...' : 'Ask me anything about the document...'}
                             disabled={isLoading}
-                            className="chat-input-field"
+                            style={{
+                                flex: 1,
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#111827',
+                                fontSize: 14,
+                                fontWeight: 500,
+                                outline: 'none',
+                                minWidth: 0,
+                                '::placeholder': {
+                                    color: '#9ca3af'
+                                }
+                            }}
                         />
                         <button
                             ref={sendButtonRef}
                             onClick={handleAsk}
                             disabled={isLoading || !question.trim()}
-                            className="chat-send-button"
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 36,
+                                height: 36,
+                                borderRadius: 8,
+                                border: 'none',
+                                cursor: isLoading || !question.trim() ? 'not-allowed' : 'pointer',
+                                transition: 'all 0.2s ease',
+                                flexShrink: 0,
+                                background: isLoading || !question.trim() ? '#f3f4f6' : '#3b82f6',
+                                opacity: isLoading || !question.trim() ? 0.6 : 1
+                            }}
                             title={isLoading ? 'Processing...' : !question.trim() ? 'Enter a message' : 'Send message'}
+                            onMouseEnter={(e) => {
+                                if (!isLoading && question.trim()) {
+                                    e.target.style.background = '#2563eb';
+                                }
+                            }}
+                            onMouseLeave={(e) => {
+                                if (!isLoading && question.trim()) {
+                                    e.target.style.background = '#3b82f6';
+                                }
+                            }}
                         >
                             {isLoading ? (
                                 <div style={{
-                                    width: 18,
-                                    height: 18,
-                                    border: '2px solid rgba(255, 255, 255, 0.3)',
-                                    borderTop: '2px solid #fff',
+                                    width: 16,
+                                    height: 16,
+                                    border: '2px solid #d1d5db',
+                                    borderTop: '2px solid #9ca3af',
                                     borderRadius: '50%',
                                     animation: 'spin 1s linear infinite'
                                 }}></div>
                             ) : (
                                 <svg style={{
-                                    width: 18,
+                                    width: 16,
                                     height: 16,
-                                    color: isLoading || !question.trim() ? '#9ca3af' : '#fff'
+                                    color: isLoading || !question.trim() ? '#9ca3af' : '#ffffff'
                                 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                                 </svg>
                             )}
                         </button>
                     </div>
                     <div style={{
-                        fontSize: 11,
-                        color: 'rgba(102, 126, 234, 0.6)',
-                        marginTop: 12,
+                        fontSize: 12,
+                        color: '#9ca3af',
                         textAlign: 'center',
-                        fontWeight: 500,
-                        letterSpacing: '0.3px'
+                        fontWeight: 500
                     }}>
                         Press Enter to send • Shift + Enter for new line
                     </div>

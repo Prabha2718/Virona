@@ -10,3 +10,4 @@ Flask-SQLAlchemy
 Flask-Bcrypt
 SQLAlchemy
 PyMuPDF==1.24.11
+PyPDF2

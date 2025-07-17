@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import axios from 'axios';
+import PerformanceMonitor, { usePerformanceMonitor } from './PerformanceMonitor';
 
 const FileUploader = ({ onFileUpload }) => {
     const fileInput = useRef();
@@ -8,8 +9,17 @@ const FileUploader = ({ onFileUpload }) => {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [uploadedFile, setUploadedFile] = useState(null);
     const [uploadAttempts, setUploadAttempts] = useState(0);
-    const [uploadStage, setUploadStage] = useState(''); // New state for upload stage
+    const [uploadStage, setUploadStage] = useState('');
+    const [showPerformanceMonitor, setShowPerformanceMonitor] = useState(false);
     const timeoutRef = useRef();
+
+    const {
+        metrics,
+        startUpload,
+        uploadComplete,
+        processingComplete,
+        reset: resetMetrics
+    } = usePerformanceMonitor();
 
     // Auto-retry mechanism for stuck uploads
     React.useEffect(() => {
@@ -34,26 +44,84 @@ const FileUploader = ({ onFileUpload }) => {
     // Test backend connection before upload
     const testConnection = async () => {
         try {
-            const response = await axios.get('http://localhost:8000/pdf/health', { timeout: 5000 });
+            const response = await axios.get('http://localhost:8000/health', { timeout: 5000 });
             console.log('Backend health check:', response.data);
-            return response.data.status === 'ok';
+            return response.data.status === 'healthy';
         } catch (error) {
             console.error('Backend connection test failed:', error);
+            console.error('Error details:', {
+                message: error.message,
+                code: error.code,
+                response: error.response?.data,
+                status: error.response?.status
+            });
+
+            // Provide specific error messages
+            if (error.code === 'ECONNABORTED') {
+                console.error('Connection timeout - server is not responding');
+            } else if (error.code === 'ECONNREFUSED') {
+                console.error('Connection refused - server is not running');
+            } else if (error.message.includes('Network Error')) {
+                console.error('Network error - check if server is running');
+            }
+
             return false;
         }
     };
 
-    const handleUpload = async (file) => {
-        if (!file) return;
+    // Validate file before upload
+    const validateFile = (file) => {
+        // Check file type
+        if (!file.name.toLowerCase().endsWith('.pdf')) {
+            alert('Please select a PDF file only.');
+            return false;
+        }
 
-        console.log('Starting upload for file:', file.name, 'Size:', file.size, 'Attempt:', uploadAttempts + 1);
+        // Check file size (50MB limit)
+        if (file.size > 50 * 1024 * 1024) {
+            alert('File is too large. Maximum size is 50MB.');
+            return false;
+        }
+
+        // Warn for large files
+        if (file.size > 20 * 1024 * 1024) {
+            const sizeMB = Math.round(file.size / (1024 * 1024));
+            const proceed = confirm(`File is ${sizeMB}MB. This may take a while to upload and process. Continue?`);
+            if (!proceed) return false;
+        }
+
+        return true;
+    };
+
+    // Fast upload method using the new endpoint
+    const handleFastUpload = async (file) => {
+        if (!file || !validateFile(file)) return;
+
+        console.log('Starting fast upload for file:', file.name, 'Size:', file.size);
+
+        // Start performance monitoring
+        startUpload(file.size);
+        setShowPerformanceMonitor(true);
 
         setUploadStage('Connecting to server...');
         // Test connection first
         const isConnected = await testConnection();
         if (!isConnected) {
-            alert('Cannot connect to the server. Please make sure the backend is running on http://localhost:8000');
+            alert(`❌ Cannot connect to the server!
+
+The backend server is not running on http://localhost:8000
+
+To fix this:
+1. Go to the HandlersPDF folder
+2. Double-click START_SERVER.bat
+3. Wait for "Server will be available at: http://localhost:8000"
+4. Keep the server window open
+5. Try uploading again
+
+If you need help, check the SERVER_STARTUP_GUIDE.md file.`);
             setUploadStage('');
+            resetMetrics();
+            setShowPerformanceMonitor(false);
             return;
         }
 
@@ -62,102 +130,123 @@ const FileUploader = ({ onFileUpload }) => {
         setUploadedFile(file);
         setUploadStage('Uploading file...');
 
-        // Clear any existing timeout
-        if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-        }
-
         const formData = new FormData();
         formData.append('file', file);
 
-        // Calculate timeout based on file size (minimum 30 seconds, max 5 minutes)
-        const timeoutMs = Math.max(30000, Math.min(300000, file.size / 1000)); // 1 second per KB, min 30s, max 5min
-
         try {
-            console.log('Sending upload request to http://localhost:8000/pdf/upload with timeout:', timeoutMs + 'ms');
-            const res = await axios.post('http://localhost:8000/pdf/upload', formData, {
-                timeout: timeoutMs,
+            // Step 1: Fast upload
+            console.log('Uploading file to /api/upload-fast');
+            const uploadRes = await axios.post('http://localhost:8000/api/upload-fast', formData, {
+                timeout: 60000, // 1 minute timeout for upload
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
                 onUploadProgress: (progressEvent) => {
-                    console.log('Upload progress:', progressEvent.loaded, '/', progressEvent.total);
                     if (progressEvent.total) {
                         const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
                         setUploadProgress(percentCompleted);
-                        if (percentCompleted >= 100) {
-                            setUploadStage('Processing PDF...');
-                        }
                     }
                 }
             });
 
-            console.log('Upload successful:', res.data);
+            console.log('Upload successful:', uploadRes.data);
+            uploadComplete(); // Mark upload complete in performance monitor
+            setUploadStage('Processing PDF and generating summary...');
+
+            // Step 2: Process the uploaded file
+            const processFormData = new FormData();
+            processFormData.append('prompt', 'Please analyze this PDF and provide a summary.');
+
+            const processRes = await axios.post(`http://localhost:8000/api/process-pdf/${uploadRes.data.session_id}`, processFormData, {
+                timeout: 120000, // 2 minutes for processing
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                }
+            });
+
+            console.log('Processing successful:', processRes.data);
+            processingComplete(); // Mark processing complete in performance monitor
             setUploadProgress(100);
-            setUploadStage('Upload complete!');
-            setUploadAttempts(0); // Reset attempts on success
+            setUploadStage('Complete!');
+            setUploadAttempts(0);
+
+            // Combine the data
+            const combinedData = {
+                ...uploadRes.data,
+                summary: processRes.data.summary,
+                pages_processed: processRes.data.pages_processed
+            };
+
             setTimeout(() => {
-                // Call the parent's file upload handler with the response data
-                if (onFileUpload && res.data) {
-                    onFileUpload(res.data.filename, res.data);
+                if (onFileUpload) {
+                    onFileUpload(combinedData.filename, combinedData);
                 }
                 setIsUploading(false);
                 setUploadedFile(null);
                 setUploadProgress(0);
                 setUploadStage('');
+                // Keep performance monitor visible for 5 seconds after completion
+                setTimeout(() => {
+                    setShowPerformanceMonitor(false);
+                    resetMetrics();
+                }, 5000);
             }, 500);
 
         } catch (err) {
-            console.error('Upload failed:', err);
-
-            let errorMessage = 'Upload failed';
-            let shouldRetry = false;
-
-            if (err.code === 'ECONNABORTED') {
-                errorMessage = `Upload timed out after ${Math.round(timeoutMs / 1000)} seconds. This might be due to a large file or slow connection.`;
-                shouldRetry = uploadAttempts < 1; // Only retry once for timeouts
-            } else if (err.response?.status === 413) {
-                errorMessage = 'File is too large. Please try a smaller file.';
-                shouldRetry = false;
-            } else if (err.response?.status >= 500) {
-                errorMessage = 'Server error. The backend might be overloaded.';
-                shouldRetry = uploadAttempts < 2;
-            } else if (err.response?.data?.detail) {
-                errorMessage = err.response.data.detail;
-                shouldRetry = uploadAttempts < 1;
-            } else if (err.message) {
-                errorMessage = err.message;
-                shouldRetry = uploadAttempts < 1;
-            }
-
-            // If we should retry, try again
-            if (shouldRetry) {
-                console.log('Retrying upload automatically...');
-                setUploadAttempts(prev => prev + 1);
-                setUploadStage(`Retrying in 2 seconds...`);
-                setTimeout(() => handleUpload(file), 2000); // Wait 2 seconds before retry
-                return;
-            }
-
-            // If all attempts failed, reset and show error
-            setIsUploading(false);
-            setUploadProgress(0);
-            setUploadedFile(null);
-            setUploadAttempts(0);
-            setUploadStage('');
-            alert(errorMessage + '\n\nSuggestions:\n• Try a smaller file\n• Check if the backend server is running\n• Check your internet connection');
+            console.error('Upload/processing failed:', err);
+            resetMetrics();
+            setShowPerformanceMonitor(false);
+            handleUploadError(err, file);
         }
+    };
+
+    const handleUploadError = (err, file) => {
+        let errorMessage = 'Upload failed';
+        let shouldRetry = false;
+
+        if (err.code === 'ECONNABORTED') {
+            errorMessage = 'Upload timed out. Please try again.';
+            shouldRetry = uploadAttempts < 2;
+        } else if (err.response?.status === 413) {
+            errorMessage = 'File is too large. Please try a smaller file.';
+            shouldRetry = false;
+        } else if (err.response?.status >= 500) {
+            errorMessage = 'Server error. Please try again.';
+            shouldRetry = uploadAttempts < 2;
+        } else if (err.response?.data?.detail) {
+            errorMessage = err.response.data.detail;
+            shouldRetry = uploadAttempts < 1;
+        } else if (err.message) {
+            errorMessage = err.message;
+            shouldRetry = uploadAttempts < 1;
+        }
+
+        // Auto-retry logic
+        if (shouldRetry) {
+            console.log('Retrying upload automatically...');
+            setUploadAttempts(prev => prev + 1);
+            setUploadStage(`Retrying in 2 seconds...`);
+            setTimeout(() => handleFastUpload(file), 2000);
+            return;
+        }
+
+        // Reset states on final failure
+        setIsUploading(false);
+        setUploadProgress(0);
+        setUploadedFile(null);
+        setUploadAttempts(0);
+        setUploadStage('');
+        alert(errorMessage);
+    };
+
+    const handleUpload = async (file) => {
+        // Use the new fast upload method
+        return handleFastUpload(file);
     };
 
     const handleFileChange = (e) => {
         const file = e.target.files[0];
         if (file) {
-            // Check file size (warn if > 50MB)
-            if (file.size > 50 * 1024 * 1024) {
-                const sizeMB = Math.round(file.size / (1024 * 1024));
-                const proceed = confirm(`File is ${sizeMB}MB. Large files may take a long time to upload. Continue?`);
-                if (!proceed) {
-                    e.target.value = ''; // Clear the input
-                    return;
-                }
-            }
             handleUpload(file);
         }
     };
@@ -167,12 +256,6 @@ const FileUploader = ({ onFileUpload }) => {
         setIsDragOver(false);
         const file = e.dataTransfer.files[0];
         if (file) {
-            // Check file size (warn if > 50MB)
-            if (file.size > 50 * 1024 * 1024) {
-                const sizeMB = Math.round(file.size / (1024 * 1024));
-                const proceed = confirm(`File is ${sizeMB}MB. Large files may take a long time to upload. Continue?`);
-                if (!proceed) return;
-            }
             handleUpload(file);
         }
     };
@@ -212,6 +295,24 @@ const FileUploader = ({ onFileUpload }) => {
         if (uploadedFile) {
             setUploadAttempts(0); // Reset attempts for manual retry
             handleUpload(uploadedFile);
+        }
+    };
+
+    // Test function to simulate file selection with existing files
+    const testWithExistingFile = async (filename) => {
+        console.log('🧪 Testing with existing file:', filename);
+
+        // Create a mock upload response
+        const mockResponse = {
+            session_id: 'test-session-' + Date.now(),
+            filename: filename,
+            summary: 'Test PDF loaded for debugging',
+            success: true
+        };
+
+        // Call the upload handler
+        if (onFileUpload) {
+            onFileUpload(filename, mockResponse);
         }
     };
 
@@ -322,9 +423,84 @@ const FileUploader = ({ onFileUpload }) => {
                     <div style={{
                         color: '#9ca3af',
                         fontSize: '14px',
-                        fontWeight: '400'
+                        fontWeight: '400',
+                        marginBottom: '20px'
                     }}>
                         Or drag and drop your PDF file above
+                    </div>
+
+                    {/* Debug/Test Buttons */}
+                    <div style={{
+                        borderTop: '1px solid #e5e7eb',
+                        paddingTop: '20px',
+                        marginTop: '20px'
+                    }}>
+                        <div style={{
+                            color: '#6b7280',
+                            fontSize: '12px',
+                            marginBottom: '10px',
+                            fontWeight: '500'
+                        }}>
+                            🧪 Test with existing files:
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                            <button
+                                onClick={() => testWithExistingFile('diva pad.pdf')}
+                                style={{
+                                    padding: '6px 12px',
+                                    fontSize: '12px',
+                                    background: '#f3f4f6',
+                                    border: '1px solid #d1d5db',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    color: '#374151'
+                                }}
+                            >
+                                Test: diva pad.pdf
+                            </button>
+                            <button
+                                onClick={() => testWithExistingFile('Satish_resume.pdf')}
+                                style={{
+                                    padding: '6px 12px',
+                                    fontSize: '12px',
+                                    background: '#f3f4f6',
+                                    border: '1px solid #d1d5db',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    color: '#374151'
+                                }}
+                            >
+                                Test: Satish_resume.pdf
+                            </button>
+                            <button
+                                onClick={() => testWithExistingFile('8ff7fd81-9414-400b-9aea-d06da1d1af39_diva pad.pdf')}
+                                style={{
+                                    padding: '6px 12px',
+                                    fontSize: '12px',
+                                    background: '#f3f4f6',
+                                    border: '1px solid #d1d5db',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    color: '#374151'
+                                }}
+                            >
+                                Test: UUID diva pad
+                            </button>
+                            <button
+                                onClick={() => testWithExistingFile('Jamsheera_7736239533.pdf')}
+                                style={{
+                                    padding: '6px 12px',
+                                    fontSize: '12px',
+                                    background: '#f3f4f6',
+                                    border: '1px solid #d1d5db',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    color: '#374151'
+                                }}
+                            >
+                                Test: Jamsheera.pdf
+                            </button>
+                        </div>
                     </div>
                 </>
             ) : (
@@ -410,7 +586,8 @@ const FileUploader = ({ onFileUpload }) => {
                         fontSize: '14px',
                         marginBottom: '16px'
                     }}>
-                        {uploadProgress > 0 && `${Math.round(uploadProgress)}% complete`}
+                        {uploadProgress > 0 && uploadProgress < 100 && `${Math.round(uploadProgress)}% uploaded`}
+                        {uploadProgress >= 100 && 'Processing - this may take a few minutes...'}
                         {uploadAttempts > 0 && ` - Attempt ${uploadAttempts + 1}/3`}
                     </div>
 
@@ -424,11 +601,14 @@ const FileUploader = ({ onFileUpload }) => {
                         marginBottom: '20px'
                     }}>
                         <div style={{
-                            width: `${uploadProgress}%`,
+                            width: uploadProgress < 100 ? `${uploadProgress}%` : '100%',
                             height: '100%',
-                            background: 'linear-gradient(135deg, #8b5cf6 0%, #a855f7 100%)',
+                            background: uploadProgress < 100
+                                ? 'linear-gradient(135deg, #8b5cf6 0%, #a855f7 100%)'
+                                : 'linear-gradient(90deg, #8b5cf6 0%, #a855f7 50%, #8b5cf6 100%)',
                             borderRadius: '4px',
-                            transition: 'width 0.3s ease'
+                            transition: 'width 0.3s ease',
+                            animation: uploadProgress >= 100 ? 'processing 2s linear infinite' : 'none'
                         }} />
                     </div>
 
@@ -478,6 +658,12 @@ const FileUploader = ({ onFileUpload }) => {
                     </div>
                 </>
             )}
+
+            {/* Performance Monitor */}
+            <PerformanceMonitor
+                show={showPerformanceMonitor}
+                metrics={metrics}
+            />
 
             {/* Hidden File Input */}
             <input

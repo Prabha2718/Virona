@@ -14,7 +14,7 @@ const AuthForm = ({ setUser, setCredits, setIsLoggedIn }) => {
         setError('');
         try {
             const endpoint = isSignup ? '/user/signup' : '/user/login';
-            const res = await axios.post(`http://localhost:8000${endpoint}`, { username, password });
+            const res = await axios.post(`http://localhost:8001${endpoint}`, { username, password });
             setUser(username);
             setCredits(res.data.credits);
             setIsLoggedIn(true);

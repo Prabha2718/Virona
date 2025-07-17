@@ -14,7 +14,10 @@ const Sidebar = ({
     handleFileSelect = () => { }
 }) => {
     return (
-        <div className={`sidebar ${sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`}>
+        <div className={`sidebar ${sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`} style={{
+            width: '100%',
+            height: '100%'
+        }}>
             {/* Sidebar Brand/Header */}
             <div className={`sidebar-brand ${sidebarCollapsed ? 'sidebar-brand-collapsed' : 'sidebar-brand-expanded'}`}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

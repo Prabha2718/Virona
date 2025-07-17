@@ -168,6 +168,8 @@ const Dashboard = () => {
     const [chatHistory, setChatHistory] = useState([]);
     const [answer, setAnswer] = useState('');
     const [pdfSessionId, setPdfSessionId] = useState(null);
+    const [pdfSummary, setPdfSummary] = useState('');
+    const [uploadResponse, setUploadResponse] = useState(null);
     const [user, setUser] = useState({
         name: 'Test User',
         email: 'test@example.com',
@@ -182,11 +184,26 @@ const Dashboard = () => {
     const fileInputRef = React.useRef();
 
     const handleFileUpload = async (filename, responseData) => {
+        console.log('Dashboard received upload response:', responseData);
+
         // Create a mock file object for compatibility
         const fileObj = { name: filename };
         setUploadedFiles((prev) => [...prev, fileObj]);
         setSelectedFile(fileObj);
-        setPdfSessionId(responseData?.session_id || responseData?.file_id || null);
+
+        // Store OpenRouter response data
+        setUploadResponse(responseData);
+        setPdfSessionId(responseData?.session_id || null);
+        setPdfSummary(responseData?.summary || '');
+
+        // Initialize chat history with summary if available
+        if (responseData?.summary) {
+            setChatHistory([{
+                question: 'Document uploaded successfully',
+                answer: `Summary: ${responseData.summary}`,
+                timestamp: new Date().toISOString()
+            }]);
+        }
 
         // Set default suggestions
         setSuggestions([
@@ -251,85 +268,99 @@ const Dashboard = () => {
         setQuestion(text);
         // Wait for state to update, then trigger handleAsk logic
         setTimeout(async () => {
-            if (!selectedFile) return;
-            setChatHistory((prev) => [...prev, { role: 'user', text }]);
+            if (!selectedFile || !pdfSessionId) return;
+            setChatHistory((prev) => [...prev, { question: text, answer: '' }]);
             setAnswerText('');
             try {
-                const res = await fetch('/pdf/chat', {
+                const res = await fetch('http://localhost:8001/api/chat', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: selectedFile.name, question: text })
+                    body: JSON.stringify({
+                        session_id: pdfSessionId,
+                        message: text,
+                        chat_history: chatHistory.map(h => ({
+                            role: 'user',
+                            content: h.question
+                        })).concat(chatHistory.map(h => ({
+                            role: 'assistant',
+                            content: h.answer
+                        }))).slice(-6)
+                    })
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    setChatHistory((prev) => [...prev, { role: 'ai', text: data.answer || '(No answer)' }]);
-                    setAnswerText(data.answer || '');
+                    setChatHistory((prev) => {
+                        const newHistory = [...prev];
+                        newHistory[newHistory.length - 1].answer = data.response || '(No answer)';
+                        return newHistory;
+                    });
+                    setAnswerText(data.response || '');
                 } else {
-                    setChatHistory((prev) => [...prev, { role: 'ai', text: 'Sorry, I could not get an answer.' }]);
+                    setChatHistory((prev) => {
+                        const newHistory = [...prev];
+                        newHistory[newHistory.length - 1].answer = 'Sorry, I could not get an answer.';
+                        return newHistory;
+                    });
                     setAnswerText('');
                 }
             } catch (err) {
-                setChatHistory((prev) => [...prev, { role: 'ai', text: 'Sorry, there was an error.' }]);
+                setChatHistory((prev) => {
+                    const newHistory = [...prev];
+                    newHistory[newHistory.length - 1].answer = 'Sorry, there was an error.';
+                    return newHistory;
+                });
                 setAnswerText('');
             }
             setQuestion('');
         }, 0);
     };
+
     const handleAsk = async (e) => {
         e.preventDefault();
-        if (!question.trim() || !selectedFile) return;
-        setChatHistory((prev) => [...prev, { role: 'user', text: question }]);
+        if (!question.trim() || !selectedFile || !pdfSessionId) return;
+        setChatHistory((prev) => [...prev, { question: question, answer: '' }]);
         setAnswerText('');
         try {
-            const res = await fetch('/pdf/chat', {
+            const res = await fetch('http://localhost:8001/api/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: selectedFile.name, question })
+                body: JSON.stringify({
+                    session_id: pdfSessionId,
+                    message: question,
+                    chat_history: chatHistory.map(h => [
+                        { role: 'user', content: h.question },
+                        { role: 'assistant', content: h.answer }
+                    ]).flat().slice(-6)
+                })
             });
             if (res.ok) {
                 const data = await res.json();
-                setChatHistory((prev) => [...prev, { role: 'ai', text: data.answer || '(No answer)' }]);
-                setAnswerText(data.answer || '');
+                setChatHistory((prev) => {
+                    const newHistory = [...prev];
+                    newHistory[newHistory.length - 1].answer = data.response || '(No answer)';
+                    return newHistory;
+                });
+                setAnswerText(data.response || '');
             } else {
-                setChatHistory((prev) => [...prev, { role: 'ai', text: 'Sorry, I could not get an answer.' }]);
+                setChatHistory((prev) => {
+                    const newHistory = [...prev];
+                    newHistory[newHistory.length - 1].answer = 'Sorry, I could not get an answer.';
+                    return newHistory;
+                });
                 setAnswerText('');
             }
         } catch (err) {
-            setChatHistory((prev) => [...prev, { role: 'ai', text: 'Sorry, there was an error.' }]);
+            setChatHistory((prev) => {
+                const newHistory = [...prev];
+                newHistory[newHistory.length - 1].answer = 'Sorry, there was an error.';
+                return newHistory;
+            });
             setAnswerText('');
         }
         setQuestion('');
     };
 
-    // Streaming chat handler
-    const handleAskStream = async (e) => {
-        e.preventDefault();
-        if (!question.trim() || !selectedFile) return;
-        setChatHistory((prev) => [...prev, { role: 'user', text: question }]);
-        setAnswerText('');
-        try {
-            const res = await fetch('/pdf/chat/stream', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: selectedFile.name, question })
-            });
-            if (!res.body) throw new Error('No response body');
-            const reader = res.body.getReader();
-            let result = '';
-            let decoder = new TextDecoder();
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                result += decoder.decode(value, { stream: true });
-                setAnswerText(result);
-            }
-            setChatHistory((prev) => [...prev, { role: 'ai', text: result || '(No answer)' }]);
-        } catch (err) {
-            setChatHistory((prev) => [...prev, { role: 'ai', text: 'Sorry, there was an error.' }]);
-            setAnswerText('');
-        }
-        setQuestion('');
-    };
+    // Removed streaming handler as OpenRouter doesn't support it in current implementation
 
     let content;
     if (activeMenu === 'pdf') {
@@ -344,6 +375,9 @@ const Dashboard = () => {
                     user={user}
                     credits={credits}
                     setCredits={setCredits}
+                    pdfSessionId={pdfSessionId}
+                    pdfSummary={pdfSummary}
+                    uploadResponse={uploadResponse}
                 />
             );
         } else {
@@ -385,7 +419,15 @@ const Dashboard = () => {
     }
 
     return (
-        <div style={{ display: 'flex', minHeight: '100vh', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
+        <div style={{
+            display: 'flex',
+            minHeight: '100vh',
+            maxHeight: '100vh',
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            width: '100vw',
+            overflow: 'hidden',
+            position: 'relative'
+        }}>
             <aside style={{
                 background: 'linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.85) 100%)',
                 backdropFilter: 'blur(20px)',
@@ -400,7 +442,9 @@ const Dashboard = () => {
                 boxShadow: '4px 0 30px rgba(26, 35, 126, 0.15), inset -1px 0 0 rgba(255,255,255,0.3)',
                 borderRight: '1px solid rgba(26, 35, 126, 0.1)',
                 position: 'relative',
-                overflow: 'hidden'
+                overflow: 'hidden',
+                height: '100vh',
+                maxHeight: '100vh'
             }}>
                 {/* Floating background elements */}
                 <div style={{
@@ -638,40 +682,97 @@ const Dashboard = () => {
                 <style>{`
                     @keyframes float {
                         0%, 100% { transform: translateY(0px) rotate(0deg); }
-                        50% { transform: translateY(-10px) rotate(180deg); }
+                        50% { transform: translateY(-20px) rotate(180deg); }
                     }
+                    
                     @keyframes shimmer {
-                        0% { transform: translateX(-100%) translateY(-100%) rotate(45deg); }
-                        100% { transform: translateX(100%) translateY(100%) rotate(45deg); }
+                        0% { transform: translateX(-100%); }
+                        100% { transform: translateX(100%); }
                     }
                     
-                    /* Hide all scrollbars globally */
+                    /* Prevent text selection on UI elements */
+                    .no-select {
+                        -webkit-user-select: none;
+                        -moz-user-select: none;
+                        -ms-user-select: none;
+                        user-select: none;
+                    }
+                    
+                    /* Ensure all containers handle overflow properly */
+                    .container, .flex-container {
+                        overflow: visible !important;
+                        max-width: none !important;
+                    }
+                    
+                    /* Responsive header adjustments */
+                    @media (max-width: 768px) {
+                        .header-title {
+                            font-size: 16px !important;
+                        }
+                        .user-name {
+                            font-size: 12px !important;
+                        }
+                        .user-avatar {
+                            width: 28px !important;
+                            height: 28px !important;
+                            font-size: 12px !important;
+                        }
+                    }
+                    
+                    @media (max-width: 480px) {
+                        .header-title {
+                            font-size: 14px !important;
+                        }
+                        .user-name {
+                            font-size: 11px !important;
+                        }
+                    }
+                    
+                    /* Force proper text rendering */
+                    .user-name, .header-title {
+                        text-rendering: optimizeLegibility;
+                        -webkit-font-smoothing: antialiased;
+                        -moz-osx-font-smoothing: grayscale;
+                    }
+                    
+                    /* Force no width constraints on flex items */
+                    .main-app-layout, .main-app-layout > * {
+                        min-width: 0 !important;
+                    }
+                    
+                    /* Ensure header elements don't get cut off */
+                    .header-title, .user-name, .user-avatar {
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                    }
+                    
+                    /* Fix any stray elements or backgrounds */
+                    body, html, #root {
+                        overflow: hidden !important;
+                        height: 100vh !important;
+                        max-height: 100vh !important;
+                    }
+                    
+                    /* Ensure no elements extend beyond viewport */
                     * {
-                        scrollbar-width: none; /* Firefox */
-                        -ms-overflow-style: none; /* Internet Explorer 10+ */
-                    }
-                    *::-webkit-scrollbar {
-                        display: none; /* WebKit */
+                        box-sizing: border-box !important;
                     }
                     
-                    /* Ensure main layout doesn't scroll */
-                    body, html {
-                        overflow: hidden;
+                    /* Hide any potential pseudo-elements */
+                    *::before, *::after {
+                        box-sizing: border-box !important;
                     }
                     
-                    /* Specific scrollbar hiding for main content areas */
-                    .main-app-layout {
+                    /* Force viewport constraints */
+                    .dashboard-container, .main-app-layout {
+                        max-height: 100vh !important;
                         overflow: hidden !important;
                     }
                     
-                    /* Allow internal scrolling only where needed, but hide scrollbars */
-                    .dashboard-content {
-                        overflow-y: auto;
-                        scrollbar-width: none;
-                        -ms-overflow-style: none;
-                    }
-                    .dashboard-content::-webkit-scrollbar {
-                        display: none;
+                    /* Prevent any elements from creating additional space */
+                    aside, main, .main-content {
+                        max-height: 100vh !important;
+                        overflow: hidden !important;
                     }
                 `}</style>
             </aside>
@@ -683,7 +784,10 @@ const Dashboard = () => {
                 justifyContent: 'flex-start',
                 alignItems: 'flex-start',
                 minHeight: '100vh',
-                overflow: 'hidden'
+                maxHeight: '100vh',
+                overflow: 'hidden',
+                width: '100%',
+                minWidth: 0
             }}>
                 {/* Universal Account Header */}
                 <div style={{
@@ -698,10 +802,15 @@ const Dashboard = () => {
                     boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
                     position: 'sticky',
                     top: 0,
-                    zIndex: 100
+                    zIndex: 100,
+                    minHeight: '56px',
+                    flexShrink: 0,
+                    overflow: 'visible',
+                    boxSizing: 'border-box',
+                    minWidth: 0
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '0 0 auto' }}>
+                        <div className="header-title" style={{
                             fontSize: 18,
                             fontWeight: 700,
                             color: '#1a237e',
@@ -717,11 +826,28 @@ const Dashboard = () => {
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 16,
+                        flex: '0 0 auto',
+                        minWidth: 'fit-content',
+                        flexShrink: 0,
+                        maxWidth: 'none',
+                        overflow: 'visible'
+                    }}>
                         {/* User Info */}
                         {user && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <div style={{
+                            <div style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                minWidth: 'fit-content',
+                                flexShrink: 0,
+                                maxWidth: 'none',
+                                overflow: 'visible'
+                            }}>
+                                <div className="user-avatar" style={{
                                     width: 32,
                                     height: 32,
                                     borderRadius: '50%',
@@ -731,11 +857,25 @@ const Dashboard = () => {
                                     justifyContent: 'center',
                                     color: '#fff',
                                     fontSize: 14,
-                                    fontWeight: 700
+                                    fontWeight: 700,
+                                    flexShrink: 0,
+                                    boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)'
                                 }}>
                                     {user.name.charAt(0)}
                                 </div>
-                                <div style={{ fontSize: 14, fontWeight: 600, color: '#1a237e' }}>
+                                <div className="user-name" style={{
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                    color: '#1a237e',
+                                    whiteSpace: 'nowrap',
+                                    minWidth: 'fit-content',
+                                    flexShrink: 0,
+                                    maxWidth: 'none',
+                                    overflow: 'visible',
+                                    textOverflow: 'clip',
+                                    width: 'auto',
+                                    display: 'inline-block'
+                                }}>
                                     {user.name}
                                 </div>
                             </div>
@@ -744,7 +884,12 @@ const Dashboard = () => {
                 </div>
 
                 {/* Main Content */}
-                <div style={{ flex: 1, width: '100%' }}>
+                <div style={{
+                    flex: 1,
+                    width: '100%',
+                    overflow: 'hidden',
+                    maxHeight: 'calc(100vh - 56px)'
+                }}>
                     {content}
                 </div>
             </main>

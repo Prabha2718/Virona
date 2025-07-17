@@ -17,7 +17,7 @@ const InitialAnalysis = ({ filename }) => {
         setError('');
 
         try {
-            const response = await axios.post('http://localhost:8000/pdf/chat', {
+            const response = await axios.post('http://localhost:8001/pdf/chat', {
                 filename: filename,
                 question: `As a professional document analyst from Handlers AI, provide a comprehensive initial analysis of this document. Structure your response with the following sections:
 
