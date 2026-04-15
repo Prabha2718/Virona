@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Frontend Upload Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        .pass {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+        }
+
+        .fail {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+        }
+
+        .loading {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+        }
+
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+        }
+
+        input[type="file"] {
+            margin: 10px 0;
+        }
+
+        #progress {
+            width: 100%;
+            height: 20px;
+            background: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        #progressBar {
+            height: 100%;
+            background: #007bff;
+            width: 0%;
+            transition: width 0.3s;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Frontend Upload Test</h1>
+
+    <div class="test-section">
+        <h2>1. Backend Connection Test</h2>
+        <button onclick="testBackend()">Test Backend Connection</button>
+        <div id="backendResults"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. File Upload Test</h2>
+        <input type="file" id="fileInput" accept=".pdf" />
+        <button onclick="testUpload()">Test Upload</button>
+        <div id="progress">
+            <div id="progressBar"></div>
+        </div>
+        <div id="uploadResults"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. API Endpoints Test</h2>
+        <button onclick="testEndpoints()">Test All Endpoints</button>
+        <div id="endpointResults"></div>
+    </div>
+
+    <script>
+        function addResult(containerId, text, status) {
+            const container = document.getElementById(containerId);
+            const div = document.createElement('div');
+            div.className = `result ${status}`;
+            div.innerHTML = text;
+            container.appendChild(div);
+        }
+
+        function clearResults(containerId) {
+            document.getElementById(containerId).innerHTML = '';
+        }
+
+        async function testBackend() {
+            clearResults('backendResults');
+            addResult('backendResults', 'Testing backend connection...', 'loading');
+
+            try {
+                // Test direct connection to backend
+                const response = await fetch('http://localhost:8001/health');
+                if (response.ok) {
+                    const data = await response.json();
+                    addResult('backendResults', `✅ Backend: ${JSON.stringify(data)}`, 'pass');
+                } else {
+                    addResult('backendResults', `❌ Backend: HTTP ${response.status}`, 'fail');
+                }
+
+                // Test proxy connection (if running from React dev server)
+                try {
+                    const proxyResponse = await fetch('/api/health');
+                    if (proxyResponse.ok) {
+                        const proxyData = await proxyResponse.json();
+                        addResult('backendResults', `✅ Proxy: ${JSON.stringify(proxyData)}`, 'pass');
+                    } else {
+                        addResult('backendResults', `❌ Proxy: HTTP ${proxyResponse.status}`, 'fail');
+                    }
+                } catch (proxyError) {
+                    addResult('backendResults', `❌ Proxy: ${proxyError.message}`, 'fail');
+                }
+
+            } catch (error) {
+                addResult('backendResults', `❌ Backend: ${error.message}`, 'fail');
+            }
+        }
+
+        async function testUpload() {
+            const fileInput = document.getElementById('fileInput');
+            const progressBar = document.getElementById('progressBar');
+
+            if (!fileInput.files[0]) {
+                addResult('uploadResults', '❌ Please select a PDF file first', 'fail');
+                return;
+            }
+
+            const file = fileInput.files[0];
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                addResult('uploadResults', '❌ Please select a PDF file', 'fail');
+                return;
+            }
+
+            clearResults('uploadResults');
+            addResult('uploadResults', `Testing upload of: ${file.name} (${file.size} bytes)`, 'loading');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                // Test upload to /api/upload-fast
+                addResult('uploadResults', 'Uploading to /api/upload-fast...', 'loading');
+                const uploadResponse = await fetch('http://localhost:8001/api/upload-fast', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (uploadResponse.ok) {
+                    const uploadData = await uploadResponse.json();
+                    addResult('uploadResults', `✅ Upload successful: ${JSON.stringify(uploadData)}`, 'pass');
+                    progressBar.style.width = '50%';
+
+                    // Test standard upload endpoint
+                    addResult('uploadResults', 'Testing /api/upload endpoint...', 'loading');
+                    const standardResponse = await fetch('http://localhost:8001/api/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (standardResponse.ok) {
+                        const standardData = await standardResponse.json();
+                        addResult('uploadResults', `✅ Standard upload: ${JSON.stringify(standardData)}`, 'pass');
+                        progressBar.style.width = '100%';
+                    } else {
+                        addResult('uploadResults', `❌ Standard upload: HTTP ${standardResponse.status}`, 'fail');
+                    }
+
+                } else {
+                    const errorText = await uploadResponse.text();
+                    addResult('uploadResults', `❌ Upload failed: HTTP ${uploadResponse.status} - ${errorText}`, 'fail');
+                }
+
+            } catch (error) {
+                addResult('uploadResults', `❌ Upload error: ${error.message}`, 'fail');
+                progressBar.style.width = '0%';
+            }
+        }
+
+        async function testEndpoints() {
+            clearResults('endpointResults');
+
+            const endpoints = [
+                { name: 'Health Check', url: 'http://localhost:8001/health' },
+                { name: 'API Health', url: 'http://localhost:8001/api/health' },
+                { name: 'File List', url: 'http://localhost:8001/api/files' },
+                { name: 'Root', url: 'http://localhost:8001/' }
+            ];
+
+            for (const endpoint of endpoints) {
+                addResult('endpointResults', `Testing ${endpoint.name}...`, 'loading');
+                try {
+                    const response = await fetch(endpoint.url);
+                    if (response.ok) {
+                        const data = await response.json();
+                        addResult('endpointResults', `✅ ${endpoint.name}: ${JSON.stringify(data).substring(0, 100)}...`, 'pass');
+                    } else {
+                        addResult('endpointResults', `❌ ${endpoint.name}: HTTP ${response.status}`, 'fail');
+                    }
+                } catch (error) {
+                    addResult('endpointResults', `❌ ${endpoint.name}: ${error.message}`, 'fail');
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>

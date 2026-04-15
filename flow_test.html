@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flow Test Results</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        .test {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        .pass {
+            background: #d4edd7;
+            border-left: 4px solid #28a745;
+        }
+
+        .fail {
+            background: #f8d7da;
+            border-left: 4px solid #dc3545;
+        }
+
+        .info {
+            background: #d1ecf1;
+            border-left: 4px solid #17a2b8;
+        }
+
+        .loading {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+        }
+
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+        }
+
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>HandlersPDF Flow Test Results</h1>
+
+    <button class="btn-primary" onclick="runFullTest()">Run Full Test</button>
+    <button class="btn-success" onclick="testReactProxy()">Test React Proxy</button>
+
+    <div id="results"></div>
+
+    <script>
+        async function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `test ${type}`;
+            div.innerHTML = `
+                <strong>[${new Date().toLocaleTimeString()}]</strong> ${message}
+            `;
+            results.appendChild(div);
+            results.scrollTop = results.scrollHeight;
+        }
+
+        async function testEndpoint(url, description, expectedStatus = 200) {
+            try {
+                log(`Testing: ${description}`, 'loading');
+                const response = await fetch(url);
+
+                if (response.status === expectedStatus) {
+                    const data = await response.text();
+                    log(`✅ ${description} - Status: ${response.status}`, 'pass');
+
+                    if (response.headers.get('content-type')?.includes('application/json')) {
+                        try {
+                            const json = JSON.parse(data);
+                            log(`<pre>${JSON.stringify(json, null, 2)}</pre>`, 'info');
+                        } catch (e) {
+                            log(`Response: ${data.substring(0, 200)}...`, 'info');
+                        }
+                    } else {
+                        log(`Content-Type: ${response.headers.get('content-type')}, Size: ${data.length} bytes`, 'info');
+                    }
+                    return true;
+                } else {
+                    log(`❌ ${description} - Expected: ${expectedStatus}, Got: ${response.status}`, 'fail');
+                    return false;
+                }
+            } catch (error) {
+                log(`❌ ${description} - Error: ${error.message}`, 'fail');
+                return false;
+            }
+        }
+
+        async function testReactProxy() {
+            log('🔄 Testing React Development Proxy...', 'info');
+
+            // These requests should be proxied by React dev server
+            const tests = [
+                { url: '/api/files', desc: 'Files API (proxied)' },
+                { url: '/health', desc: 'Health endpoint (proxied)' },
+            ];
+
+            for (const test of tests) {
+                await testEndpoint(test.url, test.desc);
+            }
+        }
+
+        async function runFullTest() {
+            document.getElementById('results').innerHTML = '';
+            log('🚀 Starting Full Flow Test...', 'info');
+
+            // 1. Test Backend Endpoints (Direct)
+            log('📡 Testing Backend Endpoints (Direct)', 'info');
+            const backendTests = [
+                { url: 'http://localhost:8000/', desc: 'Root endpoint' },
+                { url: 'http://localhost:8000/health', desc: 'Health endpoint' },
+                { url: 'http://localhost:8000/api/health', desc: 'API Health endpoint' },
+                { url: 'http://localhost:8000/api/files', desc: 'Files listing' },
+            ];
+
+            let backendPassed = 0;
+            for (const test of backendTests) {
+                if (await testEndpoint(test.url, test.desc)) {
+                    backendPassed++;
+                }
+            }
+
+            // 2. Test File Serving
+            log('📄 Testing File Serving', 'info');
+            try {
+                const filesResponse = await fetch('http://localhost:8000/api/files');
+                const filesData = await filesResponse.json();
+
+                if (filesData.files && filesData.files.length > 0) {
+                    const testFile = filesData.files[0];
+                    const fileUrl = `http://localhost:8000/uploads/${encodeURIComponent(testFile.filename)}`;
+                    await testEndpoint(fileUrl, `PDF File: ${testFile.filename}`);
+                } else {
+                    log('⚠️ No PDF files available for testing', 'info');
+                }
+            } catch (error) {
+                log(`❌ File serving test failed: ${error.message}`, 'fail');
+            }
+
+            // 3. Test React Proxy (if running from React app)
+            if (window.location.port === '3000') {
+                await testReactProxy();
+            }
+
+            // 4. Summary
+            log('📊 Test Summary', 'info');
+            log(`Backend Tests: ${backendPassed}/${backendTests.length} passed`,
+                backendPassed === backendTests.length ? 'pass' : 'fail');
+
+            if (window.location.port === '3000') {
+                log('✅ React app is running and accessible', 'pass');
+            } else {
+                log('⚠️ Test page opened directly (not through React proxy)', 'info');
+            }
+        }
+
+        // Auto-run test when page loads
+        window.onload = () => {
+            log('🔧 Flow test page loaded', 'info');
+            if (window.location.port === '3000') {
+                log('✅ Running from React dev server (port 3000)', 'pass');
+            } else {
+                log('ℹ️ Running directly from file system', 'info');
+            }
+        };
+    </script>
+</body>
+
+</html>

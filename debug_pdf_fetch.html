@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Fetch Debug</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        .log {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+
+        .error {
+            background: #ffe6e6;
+            color: #d63384;
+        }
+
+        .success {
+            background: #e6ffe6;
+            color: #198754;
+        }
+
+        button {
+            margin: 5px;
+            padding: 10px 15px;
+        }
+
+        #debug-output {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>PDF Fetch Debug Tool</h1>
+
+    <div>
+        <h3>Available Files:</h3>
+        <div id="files-list">Loading...</div>
+        <button onclick="loadFilesList()">Refresh Files</button>
+    </div>
+
+    <div>
+        <h3>Test PDF Fetch:</h3>
+        <input type="text" id="pdf-url" placeholder="Enter PDF URL" style="width: 500px;">
+        <button onclick="testPDFFetch()">Test Fetch</button>
+        <button onclick="testDirectAccess()">Test Direct Access</button>
+    </div>
+
+    <div>
+        <h3>Debug Output:</h3>
+        <div id="debug-output"></div>
+        <button onclick="clearLog()">Clear Log</button>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+
+        function log(message, type = 'info') {
+            const output = document.getElementById('debug-output');
+            const div = document.createElement('div');
+            div.className = `log ${type}`;
+            div.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            output.appendChild(div);
+            output.scrollTop = output.scrollHeight;
+            console.log(message);
+        }
+
+        function clearLog() {
+            document.getElementById('debug-output').innerHTML = '';
+        }
+
+        async function loadFilesList() {
+            try {
+                log('🔄 Loading files list...');
+                const response = await fetch(`${API_BASE}/api/files`);
+                const data = await response.json();
+
+                if (response.ok) {
+                    log(`✅ Found ${data.files.length} files`, 'success');
+                    const filesList = document.getElementById('files-list');
+                    filesList.innerHTML = data.files.map(file =>
+                        `<div>
+                            <strong>${file.filename}</strong> (${file.size} bytes)
+                            <button onclick="testFile('${file.filename}')">Test This File</button>
+                        </div>`
+                    ).join('');
+                } else {
+                    log(`❌ Failed to load files: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`❌ Error loading files: ${error.message}`, 'error');
+            }
+        }
+
+        function testFile(filename) {
+            const url = `${API_BASE}/uploads/${encodeURIComponent(filename)}`;
+            document.getElementById('pdf-url').value = url;
+            testPDFFetch();
+        }
+
+        async function testPDFFetch() {
+            const url = document.getElementById('pdf-url').value;
+            if (!url) {
+                log('❌ Please enter a URL', 'error');
+                return;
+            }
+
+            try {
+                log(`🔄 Testing fetch: ${url}`);
+
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Cache-Control': 'no-cache',
+                        'Pragma': 'no-cache'
+                    }
+                });
+
+                log(`📊 Response status: ${response.status} ${response.statusText}`);
+                log(`📊 Content-Type: ${response.headers.get('content-type')}`);
+                log(`📊 Content-Length: ${response.headers.get('content-length')}`);
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    log(`✅ Blob created: ${blob.size} bytes, type: ${blob.type}`, 'success');
+
+                    // Test if it's a valid PDF
+                    const arrayBuffer = await blob.arrayBuffer();
+                    const uint8Array = new Uint8Array(arrayBuffer);
+                    const header = Array.from(uint8Array.slice(0, 4)).map(b => String.fromCharCode(b)).join('');
+
+                    if (header === '%PDF') {
+                        log(`✅ Valid PDF header detected`, 'success');
+                    } else {
+                        log(`❌ Invalid PDF header: ${header}`, 'error');
+                    }
+
+                } else {
+                    const text = await response.text();
+                    log(`❌ Request failed: ${text}`, 'error');
+                }
+
+            } catch (error) {
+                log(`❌ Fetch error: ${error.message}`, 'error');
+            }
+        }
+
+        function testDirectAccess() {
+            const url = document.getElementById('pdf-url').value;
+            if (!url) {
+                log('❌ Please enter a URL', 'error');
+                return;
+            }
+
+            log(`🔄 Opening in new tab: ${url}`);
+            window.open(url, '_blank');
+        }
+
+        // Load files on page load
+        window.onload = loadFilesList;
+    </script>
+</body>
+
+</html>

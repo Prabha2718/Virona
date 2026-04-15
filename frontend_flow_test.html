@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Frontend Flow Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+
+        .warning {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+        }
+
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        iframe {
+            width: 100%;
+            height: 600px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+
+        .file-list {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        .file-item {
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🧪 Frontend Flow Test</h1>
+    <p>This page tests the complete frontend functionality including recent files, PDF viewer, and chat UI.</p>
+
+    <div class="test-section">
+        <h2>🔧 Backend Connection Test</h2>
+        <button onclick="testBackendConnection()">Test Backend</button>
+        <div id="backend-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>📋 Recent Files Display Test</h2>
+        <button onclick="testRecentFiles()">Load Recent Files</button>
+        <div id="files-result"></div>
+        <div id="files-list" class="file-list" style="display: none;"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>📄 PDF Serving Test</h2>
+        <button onclick="testPDFServing()">Test PDF Access</button>
+        <div id="pdf-result"></div>
+        <div id="pdf-viewer" style="display: none;">
+            <h3>PDF Viewer Test:</h3>
+            <iframe id="pdf-iframe"></iframe>
+        </div>
+    </div>
+
+    <div class="test-section">
+        <h2>🤖 Chat & Summary Test</h2>
+        <button onclick="testChatEndpoints()">Test Chat API</button>
+        <div id="chat-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>⚛️ React App Test</h2>
+        <button onclick="loadReactApp()">Load React App</button>
+        <div id="react-result"></div>
+        <div id="react-app" style="display: none;">
+            <h3>React Application:</h3>
+            <iframe id="react-iframe" src="http://localhost:3000"></iframe>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+        const REACT_BASE = 'http://localhost:3000';
+
+        function logResult(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const div = document.createElement('div');
+            div.className = `test-result ${type}`;
+            div.innerHTML = message;
+            element.appendChild(div);
+        }
+
+        function clearResults(elementId) {
+            document.getElementById(elementId).innerHTML = '';
+        }
+
+        async function testBackendConnection() {
+            clearResults('backend-result');
+            logResult('backend-result', '🔍 Testing backend connection...', 'info');
+
+            try {
+                const response = await fetch(`${API_BASE}/health`);
+                if (response.ok) {
+                    const data = await response.json();
+                    logResult('backend-result', `✅ Backend connected: ${data.status}`, 'success');
+
+                    // Test API health too
+                    const apiResponse = await fetch(`${API_BASE}/api/health`);
+                    if (apiResponse.ok) {
+                        const apiData = await apiResponse.json();
+                        logResult('backend-result', `✅ API health: ${apiData.status}`, 'success');
+                    }
+                } else {
+                    logResult('backend-result', `❌ Backend error: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                logResult('backend-result', `❌ Connection failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function testRecentFiles() {
+            clearResults('files-result');
+            logResult('files-result', '📋 Loading recent files...', 'info');
+
+            try {
+                const response = await fetch(`${API_BASE}/api/files`);
+                if (response.ok) {
+                    const data = await response.json();
+                    const files = data.files || [];
+
+                    logResult('files-result', `✅ Found ${files.length} files`, 'success');
+
+                    if (files.length > 0) {
+                        const filesList = document.getElementById('files-list');
+                        filesList.style.display = 'block';
+                        filesList.innerHTML = '<h4>Available Files:</h4>';
+
+                        files.forEach((file, index) => {
+                            const fileDiv = document.createElement('div');
+                            fileDiv.className = 'file-item';
+                            const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                            const modifiedDate = new Date(file.modified * 1000).toLocaleString();
+
+                            fileDiv.innerHTML = `
+                                <div>
+                                    <strong>${file.filename}</strong><br>
+                                    <small>Size: ${sizeMB} MB | Modified: ${modifiedDate}</small>
+                                </div>
+                                <button onclick="testSingleFile('${encodeURIComponent(file.filename)}')">
+                                    Test Access
+                                </button>
+                            `;
+                            filesList.appendChild(fileDiv);
+                        });
+
+                        logResult('files-result', '✅ File names are displaying correctly with proper formatting', 'success');
+                    } else {
+                        logResult('files-result', '⚠️ No files found in uploads directory', 'warning');
+                    }
+                } else {
+                    logResult('files-result', `❌ Files API error: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                logResult('files-result', `❌ Files loading failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function testSingleFile(filename) {
+            logResult('files-result', `🔍 Testing access to: ${decodeURIComponent(filename)}`, 'info');
+
+            try {
+                const response = await fetch(`${API_BASE}/uploads/${filename}`);
+                if (response.ok) {
+                    const contentType = response.headers.get('content-type');
+                    const contentLength = response.headers.get('content-length');
+                    logResult('files-result', `✅ File accessible: ${contentType}, ${contentLength} bytes`, 'success');
+                } else {
+                    logResult('files-result', `❌ File access failed: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                logResult('files-result', `❌ File test error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testPDFServing() {
+            clearResults('pdf-result');
+            logResult('pdf-result', '📄 Testing PDF serving...', 'info');
+
+            try {
+                // First get the file list
+                const filesResponse = await fetch(`${API_BASE}/api/files`);
+                if (!filesResponse.ok) {
+                    logResult('pdf-result', '❌ Cannot get file list', 'error');
+                    return;
+                }
+
+                const filesData = await filesResponse.json();
+                const files = filesData.files || [];
+
+                if (files.length === 0) {
+                    logResult('pdf-result', '⚠️ No PDF files available for testing', 'warning');
+                    return;
+                }
+
+                const testFile = files[0];
+                logResult('pdf-result', `🎯 Testing PDF: ${testFile.filename}`, 'info');
+
+                const pdfUrl = `${API_BASE}/uploads/${encodeURIComponent(testFile.filename)}`;
+                const response = await fetch(pdfUrl);
+
+                if (response.ok) {
+                    const contentType = response.headers.get('content-type');
+                    logResult('pdf-result', `✅ PDF served successfully: ${contentType}`, 'success');
+
+                    // Show PDF in iframe
+                    const pdfViewer = document.getElementById('pdf-viewer');
+                    const pdfIframe = document.getElementById('pdf-iframe');
+                    pdfIframe.src = pdfUrl;
+                    pdfViewer.style.display = 'block';
+
+                    logResult('pdf-result', '✅ PDF viewer loaded successfully', 'success');
+                } else {
+                    logResult('pdf-result', `❌ PDF serving failed: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                logResult('pdf-result', `❌ PDF test error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testChatEndpoints() {
+            clearResults('chat-result');
+            logResult('chat-result', '🤖 Testing chat and summary endpoints...', 'info');
+
+            try {
+                const healthResponse = await fetch(`${API_BASE}/api/health`);
+                if (healthResponse.ok) {
+                    const healthData = await healthResponse.json();
+                    logResult('chat-result', `✅ Chat API health: ${healthData.status}`, 'success');
+                } else {
+                    logResult('chat-result', `❌ Chat API health failed: ${healthResponse.status}`, 'error');
+                }
+            } catch (error) {
+                logResult('chat-result', `❌ Chat test error: ${error.message}`, 'error');
+            }
+        }
+
+        function loadReactApp() {
+            clearResults('react-result');
+            logResult('react-result', '⚛️ Loading React application...', 'info');
+
+            const reactApp = document.getElementById('react-app');
+            const reactIframe = document.getElementById('react-iframe');
+
+            reactIframe.onload = () => {
+                logResult('react-result', '✅ React app loaded successfully', 'success');
+                logResult('react-result', '🎯 You can now test file upload, PDF viewer, and chat in the React app above', 'info');
+            };
+
+            reactIframe.onerror = () => {
+                logResult('react-result', '❌ React app failed to load', 'error');
+            };
+
+            reactApp.style.display = 'block';
+        }
+
+        // Auto-run basic tests on page load
+        window.onload = () => {
+            testBackendConnection();
+            setTimeout(testRecentFiles, 1000);
+        };
+    </script>
+</body>
+
+</html>

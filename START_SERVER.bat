@@ -43,25 +43,25 @@ if %errorlevel% neq 0 (
 echo ✅ Dependencies are ready
 echo.
 
-echo 🔍 Checking port 8000...
-netstat -an | findstr :8000 >nul 2>&1
+echo 🔍 Checking port 8001...
+netstat -an | findstr :8001 >nul 2>&1
 if %errorlevel% equ 0 (
-    echo ⚠️  Port 8000 is already in use
+    echo ⚠️  Port 8001 is already in use
     echo 🔧 Attempting to free up the port...
     
-    for /f "tokens=5" %%i in ('netstat -ano ^| findstr :8000') do (
+    for /f "tokens=5" %%i in ('netstat -ano ^| findstr :8001') do (
         echo    Stopping process %%i
         taskkill /f /pid %%i >nul 2>&1
     )
     
-    echo ✅ Port 8000 should now be available
+    echo ✅ Port 8001 should now be available
     timeout /t 2 /nobreak >nul
 )
 
 echo.
 echo 🚀 Starting HandlersPDF Server...
 echo.
-echo    Server URL: http://localhost:8000
+echo    Server URL: http://localhost:8001
 echo    Frontend:   http://localhost:3000
 echo.
 echo    Features:

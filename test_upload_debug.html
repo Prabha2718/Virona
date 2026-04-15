@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backend Upload Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ccc;
+        }
+
+        button {
+            padding: 10px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            background: #f8f9fa;
+            border-left: 3px solid #007bff;
+        }
+
+        .error {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+
+        .success {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🧪 Backend Upload Test</h1>
+    <p>This page tests the backend upload functionality directly</p>
+
+    <div class="test-section">
+        <h3>1. Backend Health Check</h3>
+        <button onclick="testHealth()">Test Health Endpoint</button>
+        <div id="health-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>2. List Files</h3>
+        <button onclick="testFiles()">List Current Files</button>
+        <div id="files-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>3. Upload Test</h3>
+        <input type="file" id="fileInput" accept=".pdf">
+        <button onclick="testUpload()">Upload File</button>
+        <div id="upload-result"></div>
+        <div id="upload-progress"></div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8001';
+
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const className = type === 'error' ? 'result error' : type === 'success' ? 'result success' : 'result';
+            element.innerHTML = `<div class="${className}"><strong>${new Date().toLocaleTimeString()}:</strong> ${message}</div>` + element.innerHTML;
+        }
+
+        async function testHealth() {
+            try {
+                log('health-result', 'Testing health endpoint...', 'info');
+                const response = await fetch(`${API_BASE}/health`);
+                const data = await response.json();
+
+                if (response.ok) {
+                    log('health-result', `✅ Health check passed: ${JSON.stringify(data)}`, 'success');
+                } else {
+                    log('health-result', `❌ Health check failed: ${response.status} - ${JSON.stringify(data)}`, 'error');
+                }
+            } catch (error) {
+                log('health-result', `❌ Health check error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testFiles() {
+            try {
+                log('files-result', 'Fetching file list...', 'info');
+                const response = await fetch(`${API_BASE}/api/files`);
+                const data = await response.json();
+
+                if (response.ok) {
+                    log('files-result', `✅ Files retrieved: ${data.length} files found`, 'success');
+                    if (data.length > 0) {
+                        const fileList = data.map(f => `- ${f.filename} (${Math.round(f.size / 1024)}KB)`).join('<br>');
+                        log('files-result', `Files:<br>${fileList}`, 'info');
+                    }
+                } else {
+                    log('files-result', `❌ Files request failed: ${response.status} - ${JSON.stringify(data)}`, 'error');
+                }
+            } catch (error) {
+                log('files-result', `❌ Files request error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testUpload() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                log('upload-result', '❌ Please select a PDF file first', 'error');
+                return;
+            }
+
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                log('upload-result', '❌ Please select a PDF file only', 'error');
+                return;
+            }
+
+            try {
+                log('upload-result', `Starting upload for: ${file.name} (${Math.round(file.size / 1024)}KB)`, 'info');
+
+                const formData = new FormData();
+                formData.append('file', file);
+
+                const response = await fetch(`${API_BASE}/api/upload-fast`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    log('upload-result', `✅ Upload successful: ${JSON.stringify(data)}`, 'success');
+                    log('upload-result', `File saved as: ${data.filename}`, 'info');
+                    log('upload-result', `Session ID: ${data.session_id}`, 'info');
+
+                    // Test file access
+                    setTimeout(() => testFileAccess(data.filename), 1000);
+                } else {
+                    log('upload-result', `❌ Upload failed: ${response.status} - ${JSON.stringify(data)}`, 'error');
+                }
+            } catch (error) {
+                log('upload-result', `❌ Upload error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testFileAccess(filename) {
+            try {
+                log('upload-result', `Testing file access for: ${filename}`, 'info');
+                const response = await fetch(`${API_BASE}/uploads/${encodeURIComponent(filename)}`);
+
+                if (response.ok) {
+                    log('upload-result', `✅ File is accessible at: ${API_BASE}/uploads/${encodeURIComponent(filename)}`, 'success');
+                } else {
+                    log('upload-result', `❌ File access failed: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log('upload-result', `❌ File access error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-test health on page load
+        window.onload = () => {
+            setTimeout(testHealth, 500);
+        };
+    </script>
+</body>
+
+</html>

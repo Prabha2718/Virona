@@ -12,9 +12,9 @@
 
 .chat-ui-container {
     display: flex;
-    height: 100vh;
+    height: 100%;
     width: 100%;
-    flex-direction: column;
+    flex-direction: row;
     min-width: 0;
     overflow: hidden;
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);

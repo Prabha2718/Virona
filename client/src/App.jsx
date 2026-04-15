@@ -1,34 +1,22 @@
-import React from 'react';
-import { pdfjs } from 'react-pdf';
-import Dashboard from './Dashboard';
+import React, { useState } from 'react';
+import Navbar from './components/Navbar';
+import HomePage from './components/HomePage';
+import ToolPage from './components/ToolPage';
 import ErrorBoundary from './components/ErrorBoundary';
-import '../src/styles/App.css';
-
-// Set up the PDF.js worker to use local file
-const setupPDFWorker = () => {
-  try {
-    // Use local worker file that's in the public folder
-    const localWorkerPath = `${process.env.PUBLIC_URL || ''}/pdf.worker.js`;
-    pdfjs.GlobalWorkerOptions.workerSrc = localWorkerPath;
-    console.log('✅ Using local PDF worker:', localWorkerPath);
-
-  } catch (error) {
-    console.error('❌ Failed to setup PDF worker:', error);
-    // Fallback to relative path
-    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.js';
-    console.log('🔄 Using fallback local PDF worker: /pdf.worker.js');
-  }
-};
-
-setupPDFWorker();
-
-console.log('PDF.js version:', pdfjs.version);
-console.log('PDF.js worker source:', pdfjs.GlobalWorkerOptions.workerSrc);
+import './index.css';
 
 function App() {
+  const [activeTool, setActiveTool] = useState(null); // null = home
+
   return (
     <ErrorBoundary>
-      <Dashboard />
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <Navbar onHome={() => setActiveTool(null)} />
+        {activeTool
+          ? <ToolPage tool={activeTool} onBack={() => setActiveTool(null)} />
+          : <HomePage onSelectTool={setActiveTool} />
+        }
+      </div>
     </ErrorBoundary>
   );
 }

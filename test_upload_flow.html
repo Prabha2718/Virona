@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Test PDF Upload Flow</title>
+</head>
+
+<body>
+    <h1>HandlersPDF Upload Test</h1>
+
+    <div id="status">Testing server connection...</div>
+
+    <div id="test-results"></div>
+
+    <script>
+        async function testServer() {
+            const statusDiv = document.getElementById('status');
+            const resultsDiv = document.getElementById('test-results');
+
+            try {
+                // Test 1: Server health check
+                statusDiv.innerHTML = 'Testing server health...';
+                const healthResponse = await fetch('http://localhost:8001/health');
+                const healthStatus = healthResponse.ok ? '✅ PASS' : '❌ FAIL';
+                resultsDiv.innerHTML += `<p>Health Check: ${healthStatus} (${healthResponse.status})</p>`;
+
+                // Test 2: List files endpoint
+                statusDiv.innerHTML = 'Testing file list endpoint...';
+                const filesResponse = await fetch('http://localhost:8001/api/files');
+                const filesStatus = filesResponse.ok ? '✅ PASS' : '❌ FAIL';
+                resultsDiv.innerHTML += `<p>File List: ${filesStatus} (${filesResponse.status})</p>`;
+
+                if (filesResponse.ok) {
+                    const files = await filesResponse.json();
+                    resultsDiv.innerHTML += `<p>Found ${files.length} files</p>`;
+
+                    if (files.length > 0) {
+                        // Test 3: Try to access the first PDF file
+                        const firstFile = files[0];
+                        statusDiv.innerHTML = `Testing file access: ${firstFile.filename}...`;
+                        const fileResponse = await fetch(`http://localhost:8001/uploads/${encodeURIComponent(firstFile.filename)}`);
+                        const fileStatus = fileResponse.ok ? '✅ PASS' : '❌ FAIL';
+                        resultsDiv.innerHTML += `<p>File Access (${firstFile.filename}): ${fileStatus} (${fileResponse.status})</p>`;
+
+                        if (!fileResponse.ok) {
+                            const errorText = await fileResponse.text();
+                            resultsDiv.innerHTML += `<p>Error: ${errorText}</p>`;
+                        }
+                    }
+                }
+
+                statusDiv.innerHTML = 'Tests completed!';
+
+            } catch (error) {
+                statusDiv.innerHTML = 'Test failed with error';
+                resultsDiv.innerHTML += `<p>❌ ERROR: ${error.message}</p>`;
+            }
+        }
+
+        // Run tests when page loads
+        testServer();
+    </script>
+</body>
+
+</html>

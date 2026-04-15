@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Debug Connection Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        .pass {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+        }
+
+        .fail {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+        }
+
+        .loading {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>HandlersPDF Connection Debug</h1>
+    <div id="results"></div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+
+        function addResult(text, status) {
+            const div = document.createElement('div');
+            div.className = `result ${status}`;
+            div.innerHTML = text;
+            resultsDiv.appendChild(div);
+        }
+
+        async function testConnection() {
+            // Test 1: Backend server health
+            addResult('Testing backend server (port 8001)...', 'loading');
+            try {
+                const response = await fetch('http://localhost:8001/health');
+                if (response.ok) {
+                    const data = await response.json();
+                    addResult(`✅ Backend server: OK (${JSON.stringify(data)})`, 'pass');
+                } else {
+                    addResult(`❌ Backend server: HTTP ${response.status}`, 'fail');
+                }
+            } catch (error) {
+                addResult(`❌ Backend server: ${error.message}`, 'fail');
+            }
+
+            // Test 2: File list endpoint
+            addResult('Testing file list endpoint...', 'loading');
+            try {
+                const response = await fetch('http://localhost:8001/api/files');
+                if (response.ok) {
+                    const files = await response.json();
+                    addResult(`✅ File list: ${files.length} files found`, 'pass');
+                } else {
+                    addResult(`❌ File list: HTTP ${response.status}`, 'fail');
+                }
+            } catch (error) {
+                addResult(`❌ File list: ${error.message}`, 'fail');
+            }
+
+            // Test 3: React dev server (proxy test)
+            addResult('Testing React proxy (port 3000)...', 'loading');
+            try {
+                const response = await fetch('/api/files');  // This should proxy to backend
+                if (response.ok) {
+                    const files = await response.json();
+                    addResult(`✅ React proxy: Working (${files.length} files)`, 'pass');
+                } else {
+                    addResult(`❌ React proxy: HTTP ${response.status}`, 'fail');
+                }
+            } catch (error) {
+                addResult(`❌ React proxy: ${error.message}`, 'fail');
+            }
+
+            // Test 4: PDF file access
+            addResult('Testing PDF file access...', 'loading');
+            try {
+                const response = await fetch('http://localhost:8001/uploads/diva%20pad.pdf', { method: 'HEAD' });
+                if (response.ok) {
+                    addResult(`✅ PDF access: File accessible`, 'pass');
+                } else {
+                    addResult(`❌ PDF access: HTTP ${response.status}`, 'fail');
+                }
+            } catch (error) {
+                addResult(`❌ PDF access: ${error.message}`, 'fail');
+            }
+        }
+
+        // Run tests
+        testConnection();
+    </script>
+</body>
+
+</html>
