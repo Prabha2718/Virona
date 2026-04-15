@@ -10,16 +10,56 @@
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 
-/* ─── Load PDF.js worker once ──────────────────────────────────── */
+/* ─── SVG icons for file type cards (consistent with Navbar / icons.jsx) ── */
+const FILE_ICONS = {
+  docx: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M7 8l2 8 2-5 2 5 2-8" />
+    </svg>
+  ),
+  pptx: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 8v8" /><path d="M10 8h3a2 2 0 0 1 0 4h-3" />
+    </svg>
+  ),
+  xlsx: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="3" y1="15" x2="21" y2="15" /><line x1="9" y1="3" x2="9" y2="21" /><line x1="15" y1="3" x2="15" y2="21" />
+    </svg>
+  ),
+  pdf: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="14" y2="17" />
+    </svg>
+  ),
+  other: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+    </svg>
+  ),
+};
+
+/* ─── Load PDF.js (pdfjs-dist v5 + CRA webpack 5) ─────────────── */
 let _pdfjsLib = null;
 function getPdfjs() {
   if (_pdfjsLib) return Promise.resolve(_pdfjsLib);
-  return import('pdfjs-dist').then((mod) => {
-    const lib = mod.default ?? mod;
-    lib.GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL}/pdf.worker.min.mjs`;
-    _pdfjsLib = lib;
-    return lib;
-  });
+
+  // Try the webpack entry first (auto-configures the worker via import.meta.url).
+  // If that fails (e.g. CRA doesn't support import.meta.url for workers),
+  // fall back to the plain build with a manual workerSrc.
+  return import('pdfjs-dist/webpack.mjs')
+    .then((mod) => {
+      _pdfjsLib = mod;
+      return mod;
+    })
+    .catch(() =>
+      import('pdfjs-dist').then((mod) => {
+        const lib = mod.default ?? mod;
+        lib.GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL}/pdf.worker.min.mjs`;
+        _pdfjsLib = lib;
+        return lib;
+      })
+    );
 }
 
 /* ─── File-type helpers ─────────────────────────────────────────── */
@@ -35,10 +75,10 @@ function getFileType(file) {
 }
 
 const FILE_TYPE_META = {
-  docx: { icon: '📝', label: 'WORD', color: '#3b82f6', bg: 'rgba(59,130,246,0.18)' },
-  pptx: { icon: '📊', label: 'PPTX', color: '#fb923c', bg: 'rgba(234,88,12,0.18)' },
-  xlsx: { icon: '📈', label: 'EXCEL', color: '#4ade80', bg: 'rgba(21,128,61,0.18)' },
-  other: { icon: '📄', label: 'FILE', color: '#a78bfa', bg: 'rgba(124,111,255,0.18)' },
+  docx: { icon: FILE_ICONS.docx, label: 'WORD', color: '#3b82f6', bg: 'rgba(59,130,246,0.18)' },
+  pptx: { icon: FILE_ICONS.pptx, label: 'PPTX', color: '#fb923c', bg: 'rgba(234,88,12,0.18)' },
+  xlsx: { icon: FILE_ICONS.xlsx, label: 'EXCEL', color: '#4ade80', bg: 'rgba(21,128,61,0.18)' },
+  other: { icon: FILE_ICONS.other, label: 'FILE', color: '#a78bfa', bg: 'rgba(124,111,255,0.18)' },
 };
 
 /* ─── Single PDF thumbnail card ────────────────────────────────── */
@@ -49,11 +89,13 @@ function PdfThumb({ file, gradient, glow, index, onRemove }) {
 
   useEffect(() => {
     let cancelled = false;
-    const url = URL.createObjectURL(file);
 
-    getPdfjs()
-      .then((lib) => lib.getDocument({ url }).promise)
-      .then(async (pdf) => {
+    const loadPdf = async () => {
+      try {
+        const lib = await getPdfjs();
+        // Read file as ArrayBuffer to avoid blob-URL / URL.parse issues in pdfjs-dist v5
+        const data = new Uint8Array(await file.arrayBuffer());
+        const pdf = await lib.getDocument({ data }).promise;
         if (cancelled) return;
         setPages(pdf.numPages);
         const page = await pdf.getPage(1);
@@ -70,13 +112,14 @@ function PdfThumb({ file, gradient, glow, index, onRemove }) {
         canvas.height = scaled.height;
         const ctx = canvas.getContext('2d');
         await page.render({ canvasContext: ctx, viewport: scaled }).promise;
-      })
-      .catch(() => { if (!cancelled) setErr(true); });
-
-    return () => {
-      cancelled = true;
-      URL.revokeObjectURL(url);
+      } catch (e) {
+        console.error('[PDF Preview]', e);
+        if (!cancelled) setErr(true);
+      }
     };
+    loadPdf();
+
+    return () => { cancelled = true; };
   }, [file]);
 
   const size = file.size < 1024 * 1024
@@ -91,8 +134,8 @@ function PdfThumb({ file, gradient, glow, index, onRemove }) {
     >
       {err ? (
         <div style={{ textAlign: 'center', padding: '18px 10px' }}>
-          <div style={{ fontSize: 28, marginBottom: 6 }}>📄</div>
-          <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.40)' }}>Preview unavailable</div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6, color: '#a78bfa' }}>{FILE_ICONS.pdf}</div>
+          <div style={{ fontSize: 10, color: '#7a7494' }}>Preview unavailable</div>
         </div>
       ) : (
         <canvas
@@ -133,8 +176,10 @@ function ImageThumb({ file, gradient, glow, index, onRemove }) {
           }}
         />
       ) : (
-        <div style={{ textAlign: 'center', padding: 16 }}>
-          <div style={{ fontSize: 28 }}>🖼️</div>
+        <div style={{ textAlign: 'center', padding: 16, color: '#a78bfa' }}>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" />
+          </svg>
         </div>
       )}
     </FileCard>
@@ -167,7 +212,8 @@ function TypedFileCard({ file, gradient, glow, index, onRemove }) {
           width: 52, height: 52, borderRadius: 14,
           background: gradient,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 24, boxShadow: `0 6px 20px ${glow}`,
+          color: '#fff',
+          boxShadow: `0 6px 20px ${glow}`,
         }}>
           {meta.icon}
         </div>
@@ -183,7 +229,7 @@ function TypedFileCard({ file, gradient, glow, index, onRemove }) {
             <div key={i} style={{
               height: 3, borderRadius: 2,
               width: `${w}%`, marginLeft: 'auto', marginRight: 'auto',
-              background: 'rgba(255,255,255,0.12)',
+              background: 'rgba(200,190,240,0.20)',
             }} />
           ))}
         </div>
@@ -207,24 +253,24 @@ function FileCard({ gradient, glow, index, onRemove, fileName, size, badge, chil
         style={{
           position: 'absolute', top: 6, right: 6, zIndex: 10,
           width: 22, height: 22, borderRadius: '50%',
-          background: 'rgba(0,0,0,0.65)',
-          border: '1px solid rgba(255,255,255,0.20)',
-          color: 'rgba(255,255,255,0.75)',
+          background: 'rgba(30,27,58,0.65)',
+          border: '1px solid rgba(200,190,240,0.30)',
+          color: 'rgba(255,255,255,0.85)',
           fontSize: 12, lineHeight: 1, cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           transition: 'background .15s',
         }}
         onMouseEnter={e => e.currentTarget.style.background = 'rgba(244,63,94,0.80)'}
-        onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.65)'}
+        onMouseLeave={e => e.currentTarget.style.background = 'rgba(30,27,58,0.65)'}
       >✕</button>
 
       {/* Thumbnail frame */}
       <div style={{
         width: 140, minHeight: 178,
         borderRadius: 10,
-        background: 'rgba(255,255,255,0.06)',
-        border: `1.5px solid rgba(255,255,255,0.14)`,
-        boxShadow: `0 8px 28px rgba(0,0,0,0.40), 0 0 0 1px ${glow}`,
+        background: 'rgba(255,255,255,0.60)',
+        border: `1.5px solid rgba(200,190,240,0.40)`,
+        boxShadow: `0 8px 28px rgba(124,111,255,0.08), 0 0 0 1px ${glow}`,
         overflow: 'hidden',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         position: 'relative',
@@ -242,7 +288,7 @@ function FileCard({ gradient, glow, index, onRemove, fileName, size, badge, chil
       {/* File info below thumb */}
       <div style={{ marginTop: 8, width: 140, textAlign: 'center' }}>
         <div style={{
-          fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.75)',
+          fontSize: 11, fontWeight: 600, color: '#44405a',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           padding: '0 4px',
         }} title={fileName}>
@@ -251,16 +297,16 @@ function FileCard({ gradient, glow, index, onRemove, fileName, size, badge, chil
         <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
           {badge && (
             <span style={{
-              fontSize: 10, color: 'rgba(255,255,255,0.38)',
-              background: 'rgba(255,255,255,0.07)',
+              fontSize: 10, color: '#7a7494',
+              background: 'rgba(200,190,240,0.25)',
               padding: '2px 7px', borderRadius: 99,
             }}>
               {badge}
             </span>
           )}
           <span style={{
-            fontSize: 10, color: 'rgba(255,255,255,0.38)',
-            background: 'rgba(255,255,255,0.07)',
+            fontSize: 10, color: '#7a7494',
+            background: 'rgba(200,190,240,0.25)',
             padding: '2px 7px', borderRadius: 99,
           }}>
             {size}
@@ -314,7 +360,7 @@ export default function FilePreview({ files, gradient, glow, onFilesChange, mult
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 6, height: 6, borderRadius: '50%', background: gradient }} />
-          <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.45)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#7a7494', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
             {files.length} file{files.length > 1 ? 's' : ''} selected
           </span>
         </div>
@@ -323,12 +369,12 @@ export default function FilePreview({ files, gradient, glow, onFilesChange, mult
             onClick={() => onFilesChange([])}
             style={{
               background: 'none', border: 'none',
-              color: 'rgba(255,255,255,0.30)', fontSize: 12,
+              color: '#7a7494', fontSize: 12,
               cursor: 'pointer', padding: 0, fontWeight: 600,
               transition: 'color .15s',
             }}
-            onMouseEnter={e => e.currentTarget.style.color = '#fb7185'}
-            onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.30)'}
+            onMouseEnter={e => e.currentTarget.style.color = '#f43f5e'}
+            onMouseLeave={e => e.currentTarget.style.color = '#7a7494'}
           >
             Clear all
           </button>
@@ -367,8 +413,8 @@ function AddMoreTile({ gradient, glow, onFilesChange, files, accept }) {
       style={{
         width: 140, height: 178,
         borderRadius: 10,
-        background: hov ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)',
-        border: `2px dashed ${hov ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)'}`,
+        background: hov ? 'rgba(255,255,255,0.70)' : 'rgba(255,255,255,0.40)',
+        border: `2px dashed ${hov ? 'rgba(124,111,255,0.50)' : 'rgba(200,190,240,0.50)'}`,
         display: 'flex', flexDirection: 'column',
         alignItems: 'center', justifyContent: 'center', gap: 8,
         cursor: 'pointer', transition: 'all .2s ease',
@@ -376,12 +422,12 @@ function AddMoreTile({ gradient, glow, onFilesChange, files, accept }) {
     >
       <div style={{
         width: 36, height: 36, borderRadius: '50%',
-        background: hov ? gradient : 'rgba(255,255,255,0.08)',
+        background: hov ? gradient : 'rgba(124,111,255,0.08)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 20, transition: 'all .2s ease',
+        fontSize: 20, color: hov ? '#fff' : '#7a7494', transition: 'all .2s ease',
         boxShadow: hov ? `0 4px 14px ${glow}` : 'none',
       }}>+</div>
-      <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', fontWeight: 600 }}>Add more</span>
+      <span style={{ fontSize: 11, color: '#7a7494', fontWeight: 600 }}>Add more</span>
       <input ref={inputRef} type="file" accept={accept} multiple onChange={handleChange} style={{ display: 'none' }} />
     </div>
   );

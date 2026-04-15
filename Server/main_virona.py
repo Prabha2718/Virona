@@ -251,11 +251,13 @@ async def api_split(request: Request, file: UploadFile = File(...)):
 # ---------------------------------------------------------------------------
 @app.post("/api/compress")
 @limiter.limit("20/minute")
-async def api_compress(request: Request, file: UploadFile = File(...)):
+async def api_compress(request: Request, file: UploadFile = File(...), level: str = Form("recommended")):
     try:
+        if level not in ("low", "recommended", "high"):
+            level = "recommended"
         saved = save_upload(file, UPLOADS_DIR, ALLOWED_PDF)
         out = output_path(".pdf")
-        compress_pdf(str(saved), str(out))
+        compress_pdf(str(saved), str(out), level=level)
         original_size = saved.stat().st_size
         compressed_size = out.stat().st_size
         return {
@@ -264,6 +266,7 @@ async def api_compress(request: Request, file: UploadFile = File(...)):
             "original_size": original_size,
             "compressed_size": compressed_size,
             "reduction_pct": round((1 - compressed_size / original_size) * 100, 1),
+            "level": level,
         }
     except Exception as e:
         logger.exception("Compress failed")
